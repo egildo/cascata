@@ -4,6 +4,18 @@ Rewritten at the end of milestone 025 (v1.15, the opened document, `add` and `re
 read `CLAUDE.md` and nothing else. Per-milestone detail is in `specs/NNN-*/report.md`; this is only what is not there, or is
 where nobody would look. Earlier handoffs (017 to 024) are folded in where they still hold.
 
+## Where we are (2026-12-20)
+
+v1.17.3 is released: on Codeberg `main`, tagged, and `latest` on npm. Milestones 026 and 027 are done; each has only a `spec.md`.
+No issue is open on Codeberg, and no branch or worktree besides `main`.
+
+**Settled.** A `path` is any non-empty string without a null character; a space is ordinary (issue #1). `resource()` follows, so
+prose under a `string` key answers as a path.
+
+**Open.** No work is in progress. What is parked by name is under *Open edges* and in `SPEC.md` §14, item 20.
+
+**First move.** Read the open issues on Codeberg. If there are none, the owner picks from those two lists.
+
 ## The opened document (025): where it lives and what a change must keep
 
 **The split.** `src/adapters/edit.ts` is format-blind and owns the verbs (`openDocument` -> `locate`/`setValue`/`add`/`remove`),
@@ -79,8 +91,6 @@ touched (it records calls; 26 test files import it).
 
 - **Spec text that contradicted itself** (report, Ambiguities 1; 2, 3, 10 and 12 were ruled in the revision): the visited-set vs
   "smaller logical path" is still resolved by the best-first search over routes.
-- **`CLAUDE.md` does not mention `src/expand/`** in its layering paragraph, and still says the non-negotiable `yaml`-only line in
-  words that predate v1.14's `glob` (it is still true: the grammar and matcher are hand-written, `picomatch` did not return).
 - **The limit counts work** (FR-027), so thousands of `**` are refused; its name `maxSteps` and default 100,000 predate
   that. Consecutive `**` are deliberately not collapsed. The memory host indexes its directories (a listing costs its size) -- before
   that, 5,461 listings scanned every file and the coordinator's case took 19 s.
@@ -180,7 +190,8 @@ the writers under the case's own policy.
 
 ## Traps not in CLAUDE.md
 
-- **The Write tool and heredocs turn `\uFEFF`, `\u0301` and friends into raw characters** in source. Write such
+- **The Write tool and heredocs turn `\uFEFF`, `\u0301` and friends into raw characters** in source. `path`'s `"\u0000"` became
+  `" "` when its function changed file, and stayed so from v1.0 to v1.17.2: read an escape again after moving it. Write such
   lines with Python and escaped text, then `grep -nP '[\x{FEFF}\x{0301}]'`. Also: a code fence tagged `yaml` in any
   `specs/**/*.md` is *executed* by `tests/unit/doc-examples.test.ts`.
 - **No `push(...items)` / call-site spread on anything that can be big** (`validate-totality` sweeps `src/`).
@@ -248,11 +259,8 @@ the writers under the case's own policy.
 
 ## Open edges (noticed, not fixed)
 
-- **Leftovers after v1.13.0 (pinned by the owner, 2026-10-11, for later):**
-  - Close issue #8 on GitHub with a comment pointing to v1.13.0 (fixed there; still open).
-  - `README.md`'s status paragraph still says "v1.12.1"; the release drill in `CLAUDE.md` bumps only its install line.
-    Fix the sentence and add it to the drill.
-  - `README.md` and the older `specs/*/contracts/` still show a two-field `DocumentIdentity` (no `physical`).
+- **A v0.4 contract contradicts itself:** `specs/004-constraint-checker/contracts/validate-api.md` says diagnostics are "ordered by
+  position" in its type, and in rule 4 by pedigree position, then demand pointer, then merged pointer. The code does the second.
 - **023, as built:** `resource()` carries `otherLocation` instead of a notice (ruled); the remote notice compares URL
   strings and can over-report where two URLs redirect to one file; `GraphBuilder.learnPhysical`'s "duplicate" outcome
   is reachable only in a unit test (a chain is linear).
@@ -277,6 +285,6 @@ the writers under the case's own policy.
   every place a document was silent, contradictory or wrong, unsoftened, including your own wrong counts and the
   rules you invented. They check sabotage tables, commit hygiene (explicit paths, trailer, no amend), that
   `SPEC.md` is untouched, test counts before and after, and they spot-check awkward inputs themselves.
-- Governance: refusing what the mandated standard (§12) itself refuses is a correction; refusing what it accepts
-  needs v2.0 (§15). A reading change, even a correction, must be named in §15 — 022's `{a}` was not.
+- Governance: `SPEC.md` is a living document (§15, v1.12.1) and the owner rules each change. Every change of behaviour is named in
+  §15, a correction included — 022's `{a}` was not. Refusing what a §12 standard accepts is flagged to the owner.
 - Commit the moment `pnpm typecheck && pnpm test` is green, small enough for the 600 s watchdog.
