@@ -2,9 +2,8 @@
  * v1.14 FR-001, FR-004, FR-005, FR-006 -- `glob` as a built-in type.
  *
  * The grammar itself is `glob-grammar.test.ts`; this file is the type: how a refusal reads, that narrowing works
- * as for `url` and `path`, and what the generator emits. Values are chosen so the three string refinements
- * disagree: `[x]` is a fine path (no space) and not a glob; `a b` is a fine glob (a space is an ordinary character)
- * and not a path.
+ * as for `url` and `path`, and what the generator emits. `[x]` is a path and not a glob; `a b` is both, since a
+ * space is an ordinary character in each (issue #1).
  */
 
 import { describe, expect, it } from "vitest";
@@ -72,7 +71,7 @@ describe("v1.14 FR-001 -- glob refines string, as url and path do, and narrows",
   it("a house type accepting `path | glob` takes both kinds of string", async () => {
     for (const value of ["[x]", "a b"]) {
       const result = await loadFiles({ "/v/house.yaml": HOUSE, "/v/config.yaml": `$schema: ./house.yaml\ninclude: '${value}'\n` });
-      // `[x]` is a path (no space) and `a b` is a glob (a space is an ordinary character); each satisfies one alternative.
+      // `[x]` satisfies `path` alone; `a b` satisfies both alternatives.
       expect(result.ok, value).toBe(true);
     }
   });

@@ -1,0 +1,7 @@
+keys:
+  nul:
+    demand:
+      type: path
+  empty:
+    demand:
+      type: path

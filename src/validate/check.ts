@@ -165,9 +165,15 @@ export function isValidUrl(value: string): boolean {
   }
 }
 
-/** Exported for `src/validate/resource.ts` (v0.7 US6) — see `isValidUrl`'s own doc. */
+/**
+ * Whether `value` is a valid POSIX pathname (SPEC.md §7: "`path` → POSIX pathname semantics"). POSIX pathnames are
+ * null-terminated strings and must be non-empty, and the model can hold an embedded U+0000, which this refuses. No further
+ * restriction is cited, so none is invented: a space is an ordinary character (issue #1).
+ *
+ * Exported for `src/validate/resource.ts` (v0.7 US6) — see `isValidUrl`'s own doc.
+ */
 export function isValidPath(value: string): boolean {
-  return value.length > 0 && !value.includes(" ");
+  return value.length > 0 && !value.includes("\u0000");
 }
 
 function matchesBuiltinLeaf(node: Node, name: string): boolean {

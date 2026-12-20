@@ -1,0 +1,10 @@
+{
+  "name": "P001: a space is an ordinary character in a POSIX pathname, so type: path accepts one, plain and quoted (SPEC.md §7, issue #1)",
+  "cites": "v0.4 FR-011",
+  "fixtureDir": "validate-path/accepted",
+  "entry": "config.yaml",
+  "sandboxRoot": ".",
+  "expect": {
+    "ok": true
+  }
+}

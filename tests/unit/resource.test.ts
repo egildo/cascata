@@ -9,6 +9,7 @@ import { createNodeHost, createNodeTransport } from "../../src/host/node.js";
 import { RecordedTransport, type Recording } from "../corpus/transport.js";
 import { makeTempCacheDir, removeTempCacheDir } from "./remote-test-helpers.js";
 import type { MergedConfiguration } from "../../src/index.js";
+import { vhost } from "./graph-identity-helpers.js";
 
 const CASES_DIR = join(__dirname, "..", "corpus", "cases", "resource");
 
@@ -26,6 +27,21 @@ describe("v0.7 FR-035 — a path value's resolved location is available, against
     const configuration = await loadCertified(join(dir, "config.yaml"), dir);
     const resolved = resource(configuration, "/logo");
     expect(resolved).toEqual({ kind: "path", location: resolvePath(dir, "images/logo.png") });
+  });
+});
+
+/** A configuration under a `string` key, so that `resource()` alone judges the value's shape. */
+async function loadVirtual(config: string): Promise<MergedConfiguration> {
+  const host = vhost({ "/v/schema.yaml": "keys:\n  file:\n    demand:\n      type: string\n", "/v/config.yaml": config });
+  const result = await load("/v/config.yaml", { host, sandboxRoot: "/v" });
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+  return result.configuration;
+}
+
+describe("issue #1 — a space is an ordinary character in a path", () => {
+  it("a path with a space resolves from the declaring document's directory, the space kept", async () => {
+    const configuration = await loadVirtual("$schema: ./schema.yaml\nfile: models/Casa Rossi.ifc\n");
+    expect(resource(configuration, "/file")).toEqual({ kind: "path", location: "/v/models/Casa Rossi.ifc" });
   });
 });
 
@@ -82,7 +98,7 @@ describe("Edge Cases — a resource path in a document reached over https://", (
   // The declaring document must be the REMOTE schema, not the local config
   // -- `logo` is left unset by the config so the merged value keeps the
   // schema's own `provide` and its own (remote) span.
-  const SCHEMA_BYTES = new TextEncoder().encode("keys:\n  logo:\n    demand:\n      type: path\n    provide: images/remote-logo.png\n");
+  const SCHEMA_BYTES = new TextEncoder().encode("keys:\n  logo:\n    demand:\n      type: path\n    provide: images/remote-logo.png\n  plan:\n    demand:\n      type: path\n    provide: models/Casa Rossi.ifc\n");
   const URL = "https://example.test/remote-resource-schema.yaml";
 
   it("resolves against the schema's own URL, not a filesystem path", async () => {
@@ -96,6 +112,8 @@ describe("Edge Cases — a resource path in a document reached over https://", (
       if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
       const resolved = resource(result.configuration, "/logo");
       expect(resolved).toEqual({ kind: "path", location: new globalThis.URL("images/remote-logo.png", URL).toString() });
+      // Issue #1: a space in a remote path gives a valid URL.
+      expect(resource(result.configuration, "/plan")).toEqual({ kind: "path", location: "https://example.test/models/Casa%20Rossi.ifc" });
     } finally {
       removeTempCacheDir(cacheDir);
       removeTempCacheDir(configDir);
@@ -108,6 +126,11 @@ describe("v0.7 — unknown-pointer and not-a-resource", () => {
     const dir = join(CASES_DIR, "basic");
     const configuration = await loadCertified(join(dir, "config.yaml"), dir);
     expect(resource(configuration, "/does-not-exist")).toEqual({ kind: "unknown-pointer" });
+  });
+
+  it("a string holding a null character is neither a url nor a path, so it answers not-a-resource", async () => {
+    const configuration = await loadVirtual("$schema: ./schema.yaml\nfile: \"a\\0b\"\n");
+    expect(resource(configuration, "/file")).toEqual({ kind: "not-a-resource" });
   });
 
   it("createNodeTransport exists and is exported (smoke — it is deliberately untested beyond construction, matching v0.2's createNetworkTransport precedent: no test in this codebase performs real network access)", () => {

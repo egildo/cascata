@@ -1,0 +1,30 @@
+{
+  "name": "P002: a null character ends a POSIX pathname and an empty string is not one, so type: path refuses both, each at its value (SPEC.md §7, issue #1)",
+  "cites": "v0.4 FR-011",
+  "fixtureDir": "validate-path/refused",
+  "entry": "config.yaml",
+  "sandboxRoot": ".",
+  "expect": {
+    "ok": false,
+    "diagnostics": [
+      {
+        "code": "type-mismatch",
+        "document": "config.yaml",
+        "line": 3,
+        "column": 8,
+        "pointer": "/empty",
+        "demand": { "pointer": "/keys/empty/demand/type", "document": "schema.yaml", "line": 7, "column": 13 },
+        "pedigreePosition": 0
+      },
+      {
+        "code": "type-mismatch",
+        "document": "config.yaml",
+        "line": 2,
+        "column": 6,
+        "pointer": "/nul",
+        "demand": { "pointer": "/keys/nul/demand/type", "document": "schema.yaml", "line": 4, "column": 13 },
+        "pedigreePosition": 0
+      }
+    ]
+  }
+}

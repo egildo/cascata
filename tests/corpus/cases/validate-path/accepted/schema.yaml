@@ -1,0 +1,7 @@
+keys:
+  plain:
+    demand:
+      type: path
+  quoted:
+    demand:
+      type: path
