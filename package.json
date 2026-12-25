@@ -1,7 +1,7 @@
 {
   "name": "@egildo/cascata",
   "version": "1.17.3",
-  "description": "Schema-governed cascading configuration: a folder of human-readable documents turned into one validated, provenance-rich configuration object.",
+  "description": "Configuration that cascades like CSS, but where the house rules can't be overridden.",
   "type": "module",
   "license": "MIT",
   "repository": {
