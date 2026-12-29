@@ -75,7 +75,7 @@
     "dist-tag": "sh scripts/dist-tag.sh"
   },
   "dependencies": {
-    "@stenographers/yaml": "0.1.0",
+    "@stenographers/yaml": "0.1.1",
     "yaml": "^2.9.0"
   },
   "devDependencies": {

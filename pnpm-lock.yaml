@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@stenographers/yaml':
-        specifier: 0.1.0
-        version: 0.1.0
+        specifier: 0.1.1
+        version: 0.1.1
       yaml:
         specifier: ^2.9.0
         version: 2.9.0
@@ -338,8 +338,8 @@ packages:
     resolution: {integrity: sha512-iYOpyM3w6UKVyi36vB0PiqdGv/sPwC2DLJQGSgzArefPIqwNzPTJafbjQ6SK3RzMmkxoUcKDu4IfSALfxrnczg==}
     engines: {node: '>=22'}
 
-  '@stenographers/yaml@0.1.0':
-    resolution: {integrity: sha512-OZ7CFoeM45QFLuKOVH4flmbIGhcmFWzS4lVlYkX2mqfrr8usMXr3RqxSbpyI6weCjwMvNjIXLadA1WDTZnY+HA==}
+  '@stenographers/yaml@0.1.1':
+    resolution: {integrity: sha512-yCIbBMtwT1yvrwsVDYgKYASfNabD9AaVCf8q0NM4b5Ciy+MAkDOIo6tmjjfoIkJUHkksrsDe/bdAe9r2iFnMhw==}
     engines: {node: '>=22'}
 
   '@types/chai@5.2.3':
@@ -777,7 +777,7 @@ snapshots:
 
   '@stenographers/stenography@0.5.0': {}
 
-  '@stenographers/yaml@0.1.0':
+  '@stenographers/yaml@0.1.1':
     dependencies:
       yaml: 2.9.1
 
