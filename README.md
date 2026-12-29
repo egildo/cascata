@@ -197,9 +197,9 @@ Remote schemas are pinned by SHA-256 (`$pin`), fetched over HTTPS only and cache
 
 ## Status
 
-**v1.18.1.** The most recent releases, newest first:
+**v1.18.2.** The most recent releases, newest first:
 
-- **v1.18** hands YAML edits to `@stenographers/yaml`, a second runtime dependency. Edits of one opened document that would break it together now overlap, in YAML and in JSON, so a caller sees that they cannot be applied together. New YAML text is laid out a little differently, and takes its neighbours' quotes. v1.18.1 keeps comments, and the blank lines under them, in place in three YAML edits where v1.18.0 moved or lost them.
+- **v1.18** hands YAML edits to `@stenographers/yaml`, a second runtime dependency. Edits of one opened document that would break it together now overlap, in YAML and in JSON, so a caller sees that they cannot be applied together. New YAML text is laid out a little differently, and takes its neighbours' quotes. v1.18.1 keeps comments, and the blank lines under them, in place in three YAML edits where v1.18.0 moved or lost them. v1.18.2 sets a value again in a YAML document that holds only comments and has no line break at its end, which v1.18.0 refused.
 - **v1.17** makes the writers meet the stenographer contract (`@stenographers/stenography`), whose suite they run. A malformed pointer is refused as `path-malformed`, and a value set to what it already holds is never refused. v1.17.2 answers `open-unreadable` for bytes a writer cannot read. v1.17.3 accepts a space in a `path` and refuses a null character.
 - **v1.16** adds `shifted`, `amend` and `inside`, for a caller that rebases staged edits. v1.16.1 gives a writer's refusal its code.
 - **v1.15** opens a document once and answers many lookups and edits against it. It adds `add` and `remove` (entries inserted in their neighbours' style, removed with their attached comments), and it writes containers.
