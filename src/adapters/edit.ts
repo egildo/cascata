@@ -17,8 +17,7 @@
  * `yaml` document `parseYaml` already holds; `json/write.ts` asks the tree
  * the JSON scanner built), so the writer cannot disagree with the reader about
  * where a byte is. What to write there is `json/insert.ts`'s for JSON and, for
- * YAML, `@stenographers/yaml`'s (`yaml/edits.ts`), which opens the document again
- * for each edit it is asked. This file is the format-blind part: the three laws, the
+ * YAML, `@stenographers/yaml`'s (`yaml/edits.ts`). This file is the format-blind part: the three laws, the
  * kind rule (FR-006), what a number looks like, and the safety net — every
  * edit is applied to a copy and read back, and one that does not read back as
  * the value set is refused rather than returned.

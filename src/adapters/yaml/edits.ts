@@ -52,6 +52,9 @@ function placeOf(facts: Facts, node: YamlNode): Place {
   return { parent, index, node };
 }
 
+/** The package's reading of a document handed to it as it is. */
+const asIs = new WeakMap<Facts, ReturnType<ReturnType<typeof yamlWriter>["open"]>>();
+
 /** The package's document and its path to `place`. `blank` is a range to write blanks over. */
 function open(facts: Facts, place: Place, blank?: { readonly start: number; readonly kept: number }) {
   const bytes = Uint8Array.from(facts.bytes);
@@ -73,7 +76,10 @@ function open(facts: Facts, place: Place, blank?: { readonly start: number; read
   const line = documentLineBreak(bytes) === "\r\n" ? " \r\n" : "  \n";
   for (const mark of documentPrefixMarks(decoder.decode(facts.bytes))) if (mark > 0) bytes.set(encoder.encode(line), byteAt(facts, mark));
   for (let i = 0; i < bytes.length; i += 1) if (bytes[i] === 0x0d && bytes[i + 1] !== 0x0a) bytes[i] = 0x0a;
-  const opened = yamlWriter().open(bytes);
+  // Most documents need no copy: those are opened once, however many edits are asked.
+  const same = bytes.every((byte, i) => byte === facts.bytes[i]);
+  const opened = (same ? asIs.get(facts) : undefined) ?? yamlWriter().open(bytes);
+  if (same) asIs.set(facts, opened);
   return opened.ok ? { document: opened.document, path: steps.reverse().map((step) => `/${step}`).join("") } : undefined;
 }
 

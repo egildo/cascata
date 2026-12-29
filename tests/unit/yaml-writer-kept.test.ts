@@ -47,6 +47,7 @@ const rows: [string, string, Verb, string, EditData | undefined, Partial<EditOpt
   ["under a key written as an alias", "k: &k name\nm:\n  *k : 1\n", "setValue", "/m/name", 2n, {}, "k: &k name\nm:\n  *k : 2\n"],
   // What the package does not read as Cascata does.
   ["two byte-order marks in the prefix", `${MARK}# one\n${MARK}a: 1\n`, "setValue", "/a", 2n, {}, `${MARK}# one\n${MARK}a: 2\n`],
+  ["an entry added under two marks", `${MARK}# one\n${MARK}a: 1\n`, "add", "/b", 2n, {}, `${MARK}# one\n${MARK}a: 1\nb: 2\n`],
   ["lone carriage returns", "a: 1\rb:\r  c: 1\r", "setValue", "/b", [1n, 2n], {}, "a: 1\rb:\r  - 1\r  - 2\r"],
   // The root's comments (v1.15 FR-017).
   ["a root that empties keeps the comments before it", "# top\n# more\na: 1 # one\n", "remove", "/a", undefined, {}, "# top\n# more\n{}\n"],

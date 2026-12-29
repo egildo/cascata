@@ -1739,7 +1739,7 @@ doc.remove("/walls/W1");                                          // with the co
 
 - **Counted, not timed.** Opening parses once; `locate` parses nothing more; `setValue`, `add` and `remove` each parse once
   more, to read their edit back, and only when they answer an edit to check. In YAML the package that writes the edit,
-  `@stenographers/yaml`, reads the document and its edit besides, once per edit asked.
+  `@stenographers/yaml`, reads the document and each edit once more besides.
 - **Values.** `EditData` is a scalar, a sequence of `EditData`, or a `Map` of string keys to `EditData` (a plain object
   reorders array-index keys and swallows `__proto__`). A plain object, a `Map` with a non-string key, a cycle, a sparse
   array or anything else throws, naming what it found and where. Depth and size are the document's `limits`: a value past them
