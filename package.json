@@ -1,6 +1,6 @@
 {
   "name": "@egildo/cascata",
-  "version": "1.17.3",
+  "version": "1.18.0",
   "description": "Configuration that cascades like CSS, but where the house rules can't be overridden.",
   "type": "module",
   "license": "MIT",
