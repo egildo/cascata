@@ -1806,7 +1806,8 @@ under `tests/unit/` instead, driven directly against `resolve()` with an explici
 
 ## Dependency policy
 
-`yaml` (eemeli's) is the only runtime dependency. `picomatch` arrived in v0.4 to implement the `glob`
+`yaml` (eemeli's) and `@stenographers/yaml`, which writes YAML edits and depends on `yaml` alone, are the only runtime
+dependencies. `picomatch` arrived in v0.4 to implement the `glob`
 built-in type and left again in v0.5 when `glob` itself was dropped (`SPEC.md` §15). `glob` returned in
 v1.14 with a hand-written grammar and matcher (a strict subset of the LSP `GlobPattern`, `*`, `**` and `?` only), so
 `picomatch` did not come back. The project constitution

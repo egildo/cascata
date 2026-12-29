@@ -26,7 +26,7 @@
  * straight to `fold()` (bypassing `resolve()`/`graph/` entirely, which
  * this property does not need to exercise), then a hand-assembled
  * `MergedConfiguration` fed to `validate()`. No property-testing
- * dependency is introduced — `yaml` remains the only runtime dependency.
+ * dependency is introduced — `yaml` and `@stenographers/yaml` remain the only runtime ones.
  *
  * **Struct openness is NOT discharged here** (§5.2's row governed by
  * `seal: open | closed`) — `seal` is v0.7 vocabulary this milestone does

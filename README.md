@@ -21,7 +21,7 @@ site.yaml:4  expected min 3000, got 80
 
 Cascata is a TypeScript library that a tool embeds to turn a folder of human-readable documents into one validated configuration object. Every document in the chain is both data and contract: it can provide values, impose rules on the documents below it and say how far those documents may go. The library walks the chain and enforces every rule it finds. It hands back an object that knows where each value came from, or refuses, naming the document, the line and the rule that was broken.
 
-- **One runtime dependency** (`yaml`). No I/O of its own: it asks its host for every byte, so it runs in Node, in a browser or inside your own sandbox.
+- **Two runtime dependencies** (`yaml`, which reads YAML, and `@stenographers/yaml`, which edits it and needs nothing but `yaml`). No I/O of its own: it asks its host for every byte, so it runs in Node, in a browser or inside your own sandbox.
 - **Monotone.** A descendant can tighten what an ancestor demanded and can never loosen it. An organisation's standards stay standards five layers down.
 - **Provenance on every value.** `why(config, "/port")` answers the `git config --show-origin` question for any key.
 - **Self-hosting.** The schema language is described by a schema written in itself and validated by the same pipeline.

@@ -11,7 +11,7 @@
  *
  * Follows `tests/unit/monotonicity.test.ts`'s house pattern: a hand-rolled
  * mulberry32, so every failure is reproducible from its seed, and no
- * property-testing dependency (`yaml` stays the only runtime one).
+ * property-testing dependency (`yaml` and `@stenographers/yaml` stay the only runtime ones).
  *
  * **Documents are hand-built as trees and fed through `fold()` +
  * `validate()`**, not written as YAML and put through `resolve()`. Two

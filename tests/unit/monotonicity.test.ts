@@ -59,7 +59,7 @@
  *   obligation to be recorded rather than silently dropped.
  *
  * No `fast-check` or other property-testing dependency is introduced —
- * `yaml` remains the only runtime dependency, and this project has never
+ * `yaml` and `@stenographers/yaml` remain the only runtime ones, and this project has never
  * carried a dev-only generative-testing library either (CLAUDE.md: "Adding
  * anything else needs a constitution amendment"). The generators below are
  * a small hand-rolled seeded PRNG (mulberry32) plus purpose-built stack
