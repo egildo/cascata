@@ -8,13 +8,16 @@ importers:
 
   .:
     dependencies:
+      '@stenographers/yaml':
+        specifier: 0.1.0
+        version: 0.1.0
       yaml:
         specifier: ^2.9.0
         version: 2.9.0
     devDependencies:
       '@stenographers/stenography':
-        specifier: 0.1.0
-        version: 0.1.0
+        specifier: 0.5.0
+        version: 0.5.0
       '@types/node':
         specifier: ^26.4.0
         version: 26.4.0
@@ -331,8 +334,12 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@stenographers/stenography@0.1.0':
-    resolution: {integrity: sha512-mfZB/0RkrlEmGqMRl13O7gNHZUCGq2+seQ9Pn0p5qihuwwh+j/Bp+fdmQX23fznRVs+sKuZ9dzcLZo235wfyHw==}
+  '@stenographers/stenography@0.5.0':
+    resolution: {integrity: sha512-iYOpyM3w6UKVyi36vB0PiqdGv/sPwC2DLJQGSgzArefPIqwNzPTJafbjQ6SK3RzMmkxoUcKDu4IfSALfxrnczg==}
+    engines: {node: '>=22'}
+
+  '@stenographers/yaml@0.1.0':
+    resolution: {integrity: sha512-OZ7CFoeM45QFLuKOVH4flmbIGhcmFWzS4lVlYkX2mqfrr8usMXr3RqxSbpyI6weCjwMvNjIXLadA1WDTZnY+HA==}
     engines: {node: '>=22'}
 
   '@types/chai@5.2.3':
@@ -603,6 +610,11 @@ packages:
     engines: {node: '>= 14.6'}
     hasBin: true
 
+  yaml@2.9.1:
+    resolution: {integrity: sha512-3NxN8+78OdzbT7C/WjGsyfPAtJaN3FNDsWxv7Y7mcDsT/oOmgW8BpyQQFFBnvZE3j9Y2Sdz1ULFLezL7Eb2yFw==}
+    engines: {node: '>= 14.6'}
+    hasBin: true
+
 snapshots:
 
   '@esbuild/aix-ppc64@0.28.2':
@@ -763,7 +775,11 @@ snapshots:
   '@rollup/rollup-win32-x64-msvc@4.63.1':
     optional: true
 
-  '@stenographers/stenography@0.1.0': {}
+  '@stenographers/stenography@0.5.0': {}
+
+  '@stenographers/yaml@0.1.0':
+    dependencies:
+      yaml: 2.9.1
 
   '@types/chai@5.2.3':
     dependencies:
@@ -1054,3 +1070,5 @@ snapshots:
       stackback: 0.0.2
 
   yaml@2.9.0: {}
+
+  yaml@2.9.1: {}
