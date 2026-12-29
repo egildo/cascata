@@ -1559,8 +1559,8 @@ before.
 
 - An empty document — nothing, or only comments and blank lines — is a null located **after its prefix
   byte-order marks**: a document of one mark (`EF BB BF`) locates `3..3`, as does a mark followed by `# c`; with
-  no mark, `0..0` as before. `setValue` on `""` writes the value there, with no space after the mark and a space
-  before a comment.
+  no mark, `0..0` as before. `setValue` on `""` writes the value there, with no space after the mark, on a line of
+  its own: a comment stays on the next line (since v1.18; the value was written before it, on its line).
 - A key written with no value at all — `? a`, or `{a}` in a flow mapping — reads as `a: null`, the null spanning
   zero width at the end of the key (it was dropped; §4.2 keeps null, an absent key and an empty value apart).
   `setValue("/a", 1)` on `? a\n` writes `\n: 1` at `3..3`, giving `? a\n: 1\n`; nested, the new line carries the
