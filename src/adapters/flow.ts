@@ -95,23 +95,17 @@ export function flowAdd(bytes: Uint8Array, box: FlowBox, index: number, entryTex
 
 /**
  * Remove the entry at `index`, and exactly one comma with its spacing: the following comma, or the preceding one for the
- * last entry. The only entry takes the whole interior with it, so `{ "a": 1 }` becomes `{}`.
+ * last entry. The only entry takes the whole interior with it, and `{ "a": 1 }` is written again as `{}`.
  */
 export function flowRemove(bytes: Uint8Array, box: FlowBox, index: number): TextEdit {
   const { entries } = box;
   const entry = entries[index];
   if (entry === undefined) throw new Error("Internal error: flowRemove() index out of range");
   if (entries.length === 1) {
-    // Blanks, line breaks and at most a trailing comma around the entry go with it; anything else (a comment) stays.
-    let tidy = true;
-    for (let i = box.open + 1; i < box.close; i += 1) {
-      if (i >= entry.start && i < entry.end) continue;
-      if (!isBlank(bytes[i]) && !isBreak(bytes[i]) && bytes[i] !== 0x2c) tidy = false;
-    }
-    if (tidy) return { start: box.open + 1, end: box.close, text: "" };
-    let end = skipBlanksForward(bytes, entry.end);
-    if (bytes[end] === 0x2c) end += 1;
-    return { start: entry.start, end, text: "" };
+    // The brackets are rewritten, not just emptied: an entry added at either edge of this one would stand on a comma with nothing
+    // beside it, so the two edits overlap.
+    const bracket = (at: number): string => String.fromCharCode(bytes[at] ?? 0);
+    return { start: box.open, end: box.close + 1, text: bracket(box.open) + bracket(box.close) };
   }
   const next = entries[index + 1];
   if (next !== undefined) {

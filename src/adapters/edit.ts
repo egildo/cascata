@@ -198,10 +198,9 @@ interface Doc {
  * text edits). `locate` costs no parse after the opening; `setValue`, `add` and `remove` cost one, their read-back,
  * and only when they answer an edit to check; in YAML the package that writes the edit reads the document besides.
  *
- * **In YAML, edits that would break the document together overlap**: two `add`s into an *empty* container, which rewrite the
- * `{}` or `[]`; two at the end of a file with no line break there; `remove`s of every entry of one container. The caller
- * reopens between them. **In JSON the last are not caught**: a container's last entries removed while one is added leave a
- * stray comma, though each edit alone is right.
+ * **Edits that would break the document together overlap**: two `add`s into an *empty* container, which rewrite the `{}` or
+ * `[]`; an `add` beside the removal of the only entry; `remove`s of every entry of one container; and, in YAML, two `add`s at
+ * the end of a file with no line break there. The caller reopens between them.
  */
 export interface OpenedDocument {
   /** As the one-shot `locate`, over the bytes as opened. */

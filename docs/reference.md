@@ -1758,9 +1758,8 @@ doc.remove("/walls/W1");                                          // with the co
   with no newline there.
 - **`remove`.** The entry's whole lines, its same-line comment and the comment lines directly above it with no blank line
   between. A flow entry or JSON member takes exactly one comma. A container that empties keeps its kind (`walls: {}`; a root
-  becomes `{}` or `[]`, the comments before it kept). In YAML, removals that together would empty a container overlap, and so do
-  the removal of its only entry and an `add` to it: reopen between them. In JSON they do not, and applied together an `add` and
-  the removal of the last entries leave a stray comma.
+  becomes `{}` or `[]`, the comments before it kept). Removals that together would empty a container overlap, and so do the
+  removal of its only entry and an `add` to it: reopen between them.
 - **One policy for all three verbs.** `sharedEdits` decides whether an entry is added to or removed from a container an alias
   shares; a mapping that merges (`<<: *base`) the one edited gains or loses the key too. Two merge-key cases are refused
   whatever it says.
