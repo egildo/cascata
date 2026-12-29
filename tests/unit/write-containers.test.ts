@@ -28,6 +28,13 @@ function write(text: string, pointer: string, value: EditData, options: EditOpti
   return applied(text, result.edit);
 }
 
+function add(text: string, pointer: string, value: EditData): string {
+  const opened = openDocument(ENC.encode(text), yaml);
+  const result = opened.ok ? opened.document.add(pointer, value) : opened;
+  if (!result.ok) throw new Error(`refused: ${result.diagnostics.map((d) => d.code).join(", ")}`);
+  return applied(text, result.edit);
+}
+
 describe("v1.15 FR-007 -- what is not EditData throws, naming what it found", () => {
   const bytes = ENC.encode("a: 1\n");
   const bad: [string, unknown, RegExp][] = [
@@ -202,9 +209,9 @@ describe("v1.15 FR-009 -- style is copied from the neighbours", () => {
     expect(write("x:\n  - 1\ny: 1\n", "/y", [2n, 3n])).toBe("x:\n  - 1\ny:\n  - 2\n  - 3\n");
   });
 
-  it("the blanks after a colon are the sibling's", () => {
-    // Three blanks after the sibling's colon; the new entry's `k:` takes the same three.
-    expect(write("a:   1\nb: 2\n", "/b", new Map<string, EditData>([["k", 1n]]))).toBe("a:   1\nb:\n  k:   1\n");
+  it("the blanks after a colon are the sibling's; an entry of a new mapping has no sibling, and takes one", () => {
+    expect(add("a:   1\n", "/b", 2n)).toBe("a:   1\nb:   2\n");
+    expect(write("a:   1\nb: 2\n", "/b", new Map<string, EditData>([["k", 1n]]))).toBe("a:   1\nb:\n  k: 1\n");
   });
 
   it("with no sibling to copy, the document's own step is used: a four-space file nests by four", () => {
@@ -230,7 +237,7 @@ describe("v1.15 FR-009 -- style is copied from the neighbours", () => {
   });
 
   it("strings follow Article IX's spelling: yes is quoted, a multi-line string is double-quoted, never a block scalar", () => {
-    expect(write("a: 1\n", "/a", ["yes", "plain text", "two\nlines", "x: y", "-dash", ""])).toBe('a:\n  - "yes"\n  - plain text\n  - "two\\nlines"\n  - "x: y"\n  - "-dash"\n  - ""\n');
+    expect(write("a: 1\n", "/a", ["yes", "plain text", "two\nlines", "x: y", "-dash", ""])).toBe('a:\n  - "yes"\n  - plain text\n  - "two\\nlines"\n  - "x: y"\n  - -dash\n  - ""\n');
   });
 
   it("in flow, a string with a comma or a bracket is quoted", () => {

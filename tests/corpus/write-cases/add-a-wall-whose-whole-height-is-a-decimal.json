@@ -23,9 +23,9 @@
   },
   "expect": {
     "edit": {
-      "start": 29,
+      "start": 27,
       "end": 29,
-      "bytes": "  W2:\n    height: 3.0\n    count: 2\n"
+      "bytes": "2\n  W2:\n    height: 3.0\n    count: 2\n"
     }
   }
 }

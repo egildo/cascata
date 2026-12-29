@@ -1738,13 +1738,14 @@ doc.remove("/walls/W1");                                          // with the co
 ```
 
 - **Counted, not timed.** Opening parses once; `locate` parses nothing more; `setValue`, `add` and `remove` each parse once
-  more, to read their edit back, and only when they answer an edit to check. The one-shot verbs cost what they cost.
+  more, to read their edit back, and only when they answer an edit to check. In YAML the package that writes the edit,
+  `@stenographers/yaml`, reads the document and its edit besides, once per edit asked.
 - **Values.** `EditData` is a scalar, a sequence of `EditData`, or a `Map` of string keys to `EditData` (a plain object
   reorders array-index keys and swallows `__proto__`). A plain object, a `Map` with a non-string key, a cycle, a sparse
   array or anything else throws, naming what it found and where. Depth and size are the document's `limits`: a value past them
   is refused as `edit-read-back`. A `number` is written as a decimal (`3.0`) and a `bigint` as an integer, as the value view
   hands them out, so pass `3n` for an integer.
-- **Style is copied from the nearest sibling, then from the document**: block or flow, indentation, the blanks after `:` and
+- **Style is copied from the nearest sibling, then from the document**: block or flow, indentation, the quotes of a string, the blanks after `:` and
   `,`, a sequence's dash (`key:\n- a` or `key:\n  - a`); the document's first indentation increase is its step, else two
   spaces; the line ending is the file's. JSON: one line or one member per line, spaces or tabs. Strings and keys follow the
   spelling rule above (a key `"1"` or `"yes"` is quoted; a multi-line string is double-quoted, never a block scalar). Nothing
@@ -1753,12 +1754,13 @@ doc.remove("/walls/W1");                                          // with the co
   follow; a sequence item goes before the item at the pointer's index (and before the comments directly above it), `-`
   appends. An empty `{}` or `[]` whose own entry is block-style is rewritten block-style when it gains its first entry.
   Appends to one non-empty container, applied together in the order given, read back as all of them added. An add into an
-  *empty* container rewrites the brackets, so two of them overlap: reopen between them.
+  *empty* container rewrites the brackets, so two of them overlap: reopen between them. So do two at the end of a YAML file
+  with no newline there.
 - **`remove`.** The entry's whole lines, its same-line comment and the comment lines directly above it with no blank line
   between. A flow entry or JSON member takes exactly one comma. A container that empties keeps its kind (`walls: {}`; a root
-  becomes `{}` or `[]`, the comments before it kept). Removing every entry of a mapping one edit at a time and applying the
-  edits together leaves `walls:` with nothing under it, which reads as null: each edit alone is right, and a batch read-back is
-  parked.
+  becomes `{}` or `[]`, the comments before it kept). In YAML, removals that together would empty a container overlap, and so do
+  the removal of its only entry and an `add` to it: reopen between them. In JSON they do not, and applied together an `add` and
+  the removal of the last entries leave a stray comma.
 - **One policy for all three verbs.** `sharedEdits` decides whether an entry is added to or removed from a container an alias
   shares; a mapping that merges (`<<: *base`) the one edited gains or loses the key too. Two merge-key cases are refused
   whatever it says.

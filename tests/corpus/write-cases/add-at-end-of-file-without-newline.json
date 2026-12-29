@@ -10,9 +10,9 @@
   },
   "expect": {
     "edit": {
-      "start": 9,
+      "start": 8,
       "end": 9,
-      "bytes": "\nc: 3"
+      "bytes": "2\nc: 3"
     }
   }
 }

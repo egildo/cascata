@@ -18,8 +18,8 @@
   "expect": {
     "edit": {
       "start": 6,
-      "end": 16,
-      "bytes": " # none\n  W1:\n    h: 3"
+      "end": 9,
+      "bytes": "\n  W1:\n    h: 3"
     }
   }
 }

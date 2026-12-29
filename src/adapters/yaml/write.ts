@@ -10,14 +10,7 @@
  * collection. Spans still come from the reader's own `toSourceSpan`, so a
  * located range is exactly the span `parse` reports.
  *
- * `renderYamlString` is FR-008. A plain scalar is the nicest spelling and the
- * easiest to get wrong, so the rule is conservative on purpose: **plain only
- * if it reads back as the same string under Cascata's reader and under YAML
- * 1.1's** (`yes`, `no`, `on`, `off`, `y`, `n` are strings to Cascata and
- * booleans to a reader that has not heard of YAML 1.2). Whatever is not
- * plainly safe is quoted — in the style the replaced scalar used where that
- * style can hold the text, double-quoted with YAML escapes where it cannot.
- * The probe behind each clause is in `specs/018-write-value/plan.md`.
+ * What to write there is `edits.ts`, which hands it to `@stenographers/yaml`.
  */
 
 import { isAlias, isMap, isScalar, isSeq } from "yaml";
@@ -29,8 +22,8 @@ import type { Origin, SourceSpan } from "../../model/span.js";
 import { editDiagnostic, type FindResult, type Found, type FormatOpened, type LocatedKind, type ScalarStyle, type SharedEdits } from "../edit.js";
 import type { ParseLimits } from "../limits.js";
 import type { AnchorTable } from "./anchors.js";
-import { asNode, newFacts, parentsIn, recordSite, siteOf, tokensIn, type Facts, type Site } from "./facts.js";
-import { planYamlAdd, planYamlRemove, planYamlReplace } from "./insert.js";
+import { asNode, newFacts, parentsIn, recordSite, siteOf, tokensIn, type Facts } from "./facts.js";
+import { planYamlAdd, planYamlRemove, planYamlReplace } from "./edits.js";
 import { parseYamlBytes, type YamlSpans } from "./parse.js";
 
 // --- finding a value ------------------------------------------------------
@@ -118,7 +111,7 @@ function yamlOwner(facts: Facts, target: Found, container: Found): Found {
   const modelNode = first === undefined ? undefined : resolvePointer(facts.tree, first);
   if (span === undefined || modelNode === undefined) throw new Error("Internal error: the merge source of an entry could not be found");
   const owner: Found = { start: span.start, end: span.end, node: modelNode, span, style: "plain", inFlow: (isMap(site.parent) || isSeq(site.parent)) && site.parent.flow === true, copies, ...(container.sharedBy !== undefined ? { sharedBy: container.sharedBy } : {}) };
-  recordSite(owner, { node: site.parent, parent: undefined, pair: undefined, index: 0, inFlow: false });
+  recordSite(owner, { node: site.parent, parent: undefined, pair: undefined, index: 0 });
   return owner;
 }
 
@@ -263,7 +256,7 @@ export function openYaml(bytes: Uint8Array, origin: Origin, limits: Partial<Pars
  * one place.
  */
 function findIn(facts: Facts, pointer: string, sharedEdits: SharedEdits): FindResult {
-  const { bytes, doc, spans, anchors } = facts;
+  const { doc, spans, anchors } = facts;
   const outcome = { tree: facts.tree };
   const segments = pointer === "" ? [] : pointer.slice(1).split("/").map(unescapePointerSegment);
   const rootSpan = outcome.tree.span;
@@ -276,7 +269,7 @@ function findIn(facts: Facts, pointer: string, sharedEdits: SharedEdits): FindRe
   if (doc.contents === null) {
     if (segments.length > 0) return absent(rootSpan);
     const empty: Found = { start: rootSpan.start, end: rootSpan.end, node: outcome.tree, span: rootSpan, style: "plain", inFlow: false };
-    recordSite(empty, { node: null, parent: undefined, pair: undefined, index: 0, inFlow: false });
+    recordSite(empty, { node: null, parent: undefined, pair: undefined, index: 0 });
     return { ok: true, found: empty };
   }
 
@@ -287,8 +280,6 @@ function findIn(facts: Facts, pointer: string, sharedEdits: SharedEdits): FindRe
   let reach: Reach = { node: doc.contents, via: undefined, inFlow: false };
   let ancestor = spanOfNode(doc.contents, spans) ?? rootSpan;
   let holder: { readonly parent: YamlNode; readonly pair: Pair | undefined; readonly index: number } | undefined;
-  // The sites on the way down, each knowing the one above it (`Site.up`).
-  let up: Site = { node: doc.contents, parent: undefined, pair: undefined, index: 0, inFlow: false };
   for (const segment of segments) {
     let { node, via, inFlow } = reach;
     if (isAlias(node)) {
@@ -317,19 +308,16 @@ function findIn(facts: Facts, pointer: string, sharedEdits: SharedEdits): FindRe
       // width at the end of the key (v1.12 FR-010). In a block mapping a value goes on the next line, under the `?`.
       const modelNode = resolvePointer(outcome.tree, pointer);
       if (modelNode === undefined) return absent(ancestor);
-      const mapSpan = spanOfNode(node, spans);
-      const indicator = inFlow || mapSpan === undefined ? undefined : `\n${" ".repeat(mapSpan.column - 1)}: `;
       const shared = next.via ?? sharedBy;
       // Under "warn" and "allow" every node that holds these bytes must read the value written (v1.12 FR-007): the key's copies through an alias.
       const bareCopies = shared !== undefined ? pointersInDocument(outcome.tree, modelNode.span) : undefined;
-      const bare: Found = { start: modelNode.span.start, end: modelNode.span.end, node: modelNode, span: modelNode.span, style: "plain", inFlow, bareKey: { indicator }, ...(shared !== undefined ? { sharedBy: shared } : {}), ...(bareCopies !== undefined ? { copies: bareCopies } : {}) };
-      recordSite(bare, { node: null, parent: nextHolder?.parent, pair: nextHolder?.pair, index: nextHolder?.index ?? 0, inFlow, up });
+      const bare: Found = { start: modelNode.span.start, end: modelNode.span.end, node: modelNode, span: modelNode.span, style: "plain", inFlow, bareKey: true, ...(shared !== undefined ? { sharedBy: shared } : {}), ...(bareCopies !== undefined ? { copies: bareCopies } : {}) };
+      recordSite(bare, { node: null, parent: nextHolder?.parent, pair: nextHolder?.pair, index: nextHolder?.index ?? 0 });
       return { ok: true, found: bare };
     }
     sharedBy ??= firstAliasTo(next.value, anchors, spans);
     reach = { node: next.value, via: next.via, inFlow };
     holder = nextHolder;
-    up = { node: next.value, parent: nextHolder?.parent, pair: nextHolder?.pair, index: nextHolder?.index ?? 0, inFlow, up };
   }
 
   let { node, via } = reach;
@@ -370,7 +358,7 @@ function findIn(facts: Facts, pointer: string, sharedEdits: SharedEdits): FindRe
     ...(copies !== undefined ? { copies } : {}),
     ...(tag !== undefined ? { tag } : {}),
   };
-  recordSite(found, { node, parent: holder?.parent, pair: holder?.pair, index: holder?.index ?? 0, inFlow: reach.inFlow, ...(segments.length > 0 ? { up: up.up } : {}) });
+  recordSite(found, { node, parent: holder?.parent, pair: holder?.pair, index: holder?.index ?? 0 });
   return { ok: true, found };
 }
 
@@ -425,5 +413,3 @@ export function parseBack(bytes: Uint8Array, origin: Origin, limits: Partial<Par
   const outcome = parseYamlBytes(bytes, origin, limits);
   return outcome.ok ? outcome.tree : undefined;
 }
-
-export { renderYamlString, yamlNonFinite, yamlPadding } from "./spell.js";

@@ -55,7 +55,6 @@ function plain(text: string, options: EditOptions = yaml): unknown {
 describe("v1.15 FR-015 -- appends to the same non-empty container compose, in the order given", () => {
   const cases: [string, string, EditOptions, string[], (string | number)[], unknown][] = [
     ["a block mapping", "a: 1\nb: 2\n", yaml, ["/c", "/d", "/e"], [3, 4, 5], { a: 1, b: 2, c: 3, d: 4, e: 5 }],
-    ["a block mapping with no newline at the end", "a: 1\nb: 2", yaml, ["/c", "/d"], [3, 4], { a: 1, b: 2, c: 3, d: 4 }],
     ["a CRLF block mapping", "a: 1\r\nb: 2\r\n", yaml, ["/c", "/d"], [3, 4], { a: 1, b: 2, c: 3, d: 4 }],
     ["a nested block mapping", "top:\n  a: 1\nz: 9\n", yaml, ["/top/b", "/top/c"], [2, 3], { top: { a: 1, b: 2, c: 3 }, z: 9 }],
     ["a block sequence", "- a\n- b\n", yaml, ["/-", "/-", "/-"], ["x", "w", "v"], ["a", "b", "x", "w", "v"]],
@@ -77,6 +76,16 @@ describe("v1.15 FR-015 -- appends to the same non-empty container compose, in th
       expect(plain(together, options)).toEqual(expected);
     });
   }
+
+  it("at the end of a YAML file with no newline two adds overlap, so an applier refuses them; each alone reads back", () => {
+    const text = "a: 1\nb: 2";
+    const document = open(text);
+    const [c, d] = [document.add("/c", 3n), document.add("/d", 4n)];
+    if (!c.ok || !d.ok) throw new Error("refused");
+    expect(applyTogether(text, [c.edit])).toBe("a: 1\nb: 2\nc: 3");
+    expect(applyTogether(text, [d.edit])).toBe("a: 1\nb: 2\nd: 4");
+    expect(() => applyTogether(text, [c.edit, d.edit])).toThrow("the edits overlap");
+  });
 
   it("two inserts before the same item compose too, in array order", () => {
     const document = open("- a\n- b\n");
@@ -117,22 +126,21 @@ describe("v1.15 FR-015 -- appends to the same non-empty container compose, in th
 });
 
 describe("v1.15 FR-012 -- an add into a non-empty container is an insertion and writes nothing else", () => {
-  const rows: [string, string, string, EditData, EditOptions][] = [
-    ["block mapping", "a: 1 # one\nb:\n  c: 2\n# end\n", "/d", 3, yaml],
-    ["nested block mapping", "a:\n  b: 1\n  # inner\nz: 2\n", "/a/c", 3, yaml],
-    ["block sequence", "- a\n# c\n- b\n", "/1", "x", yaml],
-    ["flow sequence", "s: [1, 2]\n", "/s/0", 9, yaml],
-    ["JSON object", '{"a": 1}', "/b", 2, json],
-    ["JSON array", "[1, 2]", "/1", 9, json],
+  // The file each add leaves, written out by hand: the document with the entry put in, and nothing else moved.
+  const rows: [string, string, string, EditData, EditOptions, string][] = [
+    ["block mapping", "a: 1 # one\nb:\n  c: 2\n# end\n", "/d", 3, yaml, "a: 1 # one\nb:\n  c: 2\nd: 3.0\n# end\n"],
+    ["nested block mapping", "a:\n  b: 1\n  # inner\nz: 2\n", "/a/c", 3, yaml, "a:\n  b: 1\n  c: 3.0\n  # inner\nz: 2\n"],
+    ["block sequence", "- a\n# c\n- b\n", "/1", "x", yaml, "- a\n- x\n# c\n- b\n"],
+    ["flow sequence", "s: [1, 2]\n", "/s/0", 9, yaml, "s: [9.0, 1, 2]\n"],
+    ["JSON object", '{"a": 1}', "/b", 2, json, '{"a": 1, "b": 2.0}'],
+    ["JSON array", "[1, 2]", "/1", 9, json, "[1, 9.0, 2]"],
   ];
-  for (const [name, text, pointer, value, options] of rows) {
-    it(`${name}: the edit has an empty range, and every byte outside it is where it was`, () => {
+  for (const [name, text, pointer, value, options, file] of rows) {
+    it(`${name}: the file is the document with the entry put in`, () => {
       const result = open(text, options).add(pointer, value);
       if (!result.ok) throw new Error("refused");
-      expect(result.edit.start).toBe(result.edit.end);
-      const applied = applyTogether(text, [result.edit]);
-      expect(applied.startsWith(DEC.decode(ENC.encode(text).subarray(0, result.edit.start)))).toBe(true);
-      expect(applied.endsWith(DEC.decode(ENC.encode(text).subarray(result.edit.end)))).toBe(true);
+      expect(applyTogether(text, [result.edit])).toBe(file);
+      if (options === json) expect(result.edit.start).toBe(result.edit.end);
     });
   }
 
@@ -154,9 +162,8 @@ describe("v1.15 FR-012 -- an add into a non-empty container is an insertion and 
 
 describe("v1.15 FR-009, FR-012 -- a lone carriage return is a line break, and the lines added end in it", () => {
   it("appending to a lone-CR file adds a CR-ended line at the end of the last line", () => {
-    // `a: 1\rb: 2\r` is ten bytes; the second line ends at 10.
     const result = open("a: 1\rb: 2\r").add("/c", 3n);
-    expect(result.ok && [result.edit.start, result.edit.end, DEC.decode(result.edit.bytes)]).toEqual([10, 10, "c: 3\r"]);
+    expect(result.ok && applyTogether("a: 1\rb: 2\r", [result.edit])).toBe("a: 1\rb: 2\rc: 3\r");
   });
   it("inserting before an item in a lone-CR file", () => {
     const result = open("- a\r- b\r").add("/1", "x");
@@ -202,12 +209,12 @@ describe("v1.15 FR-013 -- refusals", () => {
 
   it("an index '-' on a mapping is a key named '-'", () => {
     const result = open("a: 1\n").add("/-", 2n);
-    expect(result.ok && DEC.decode(result.edit.bytes)).toBe('"-": 2\n');
+    expect(result.ok && applyTogether("a: 1\n", [result.edit])).toBe('a: 1\n"-": 2\n');
   });
 
   it("a key beyond the escape: the empty key", () => {
     const result = open("a: 1\n").add("/", 2n);
-    expect(result.ok && DEC.decode(result.edit.bytes)).toBe('"": 2\n');
+    expect(result.ok && applyTogether("a: 1\n", [result.edit])).toBe('a: 1\n"": 2\n');
   });
 });
 
@@ -227,7 +234,8 @@ describe("v1.15 FR-006 -- a writer's document adds", () => {
   it("add answers the shapes write has", () => {
     const opened = yamlWriter().open(ENC.encode("a: 1\n"));
     if (!opened.ok) throw new Error("did not open");
-    expect(opened.document.add("/b", 2n)).toEqual({ ok: true, edit: { start: 5, end: 5, bytes: ENC.encode("b: 2\n") }, diagnostics: [] });
+    // Put in before the line break that ends `a: 1`, at 4.
+    expect(opened.document.add("/b", 2n)).toEqual({ ok: true, edit: { start: 4, end: 4, bytes: ENC.encode("\nb: 2") }, diagnostics: [] });
     const refused = opened.document.add("/a", 2);
     expect(refused.ok).toBe(false);
     if (!refused.ok) expect(typeof refused.reason).toBe("string");

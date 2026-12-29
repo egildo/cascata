@@ -7,8 +7,8 @@
  */
 
 import { nodesEqual } from "../model/equality.js";
-import type { Node } from "../model/node.js";
-import { dataEqualsNode, type EditData } from "./edit-data.js";
+import type { Node, ScalarKind } from "../model/node.js";
+import { dataEqualsNode, equalsValue, isContainerData, type EditData } from "./edit-data.js";
 
 export type At = { readonly key: string } | { readonly index: number };
 
@@ -17,13 +17,14 @@ export type At = { readonly key: string } | { readonly index: number };
  * overrides it or another source supplies it, so its value for that one key is not checked -- and every other key of it is.
  */
 export type Op =
-  | { readonly kind: "replace"; readonly path: readonly string[]; readonly data: EditData }
+  /** `scalar` is the kind a scalar set over another must read back as: the one it replaces has a say in it (Article IX's kind law). */
+  | { readonly kind: "replace"; readonly path: readonly string[]; readonly data: EditData; readonly scalar?: ScalarKind }
   | { readonly kind: "add"; readonly parent: readonly string[]; readonly at: At; readonly data: EditData; readonly tolerant?: true }
   | { readonly kind: "remove"; readonly parent: readonly string[]; readonly at: At; readonly tolerant?: true };
 
 interface Trie {
   readonly children: Map<string, Trie>;
-  replace: { readonly data: EditData } | undefined;
+  replace: Extract<Op, { kind: "replace" }> | undefined;
   readonly adds: { readonly at: At; readonly data: EditData }[];
   readonly removes: At[];
   /** Keys a merging mapping may have gained or lost (not checked). */
@@ -47,7 +48,10 @@ function walk(root: Trie, path: readonly string[]): Trie {
 
 function matches(original: Node, after: Node, trie: Trie | undefined): boolean {
   if (trie === undefined) return nodesEqual(original, after);
-  if (trie.replace !== undefined) return dataEqualsNode(trie.replace.data, after);
+  if (trie.replace !== undefined) {
+    const { data, scalar } = trie.replace;
+    return scalar !== undefined && !isContainerData(data) ? equalsValue(after, scalar, data) : dataEqualsNode(data, after);
+  }
   if (original.type === "scalar") return false;
   if (original.type === "mapping") {
     if (after.type !== "mapping") return false;
@@ -104,7 +108,7 @@ export function treeMatches(original: Node, after: Node, ops: readonly Op[]): bo
   for (const op of ops) {
     if (op.kind === "replace") {
       const at = walk(root, op.path);
-      at.replace = { data: op.data };
+      at.replace = op;
     } else {
       const at = walk(root, op.parent);
       if (op.tolerant === true) {

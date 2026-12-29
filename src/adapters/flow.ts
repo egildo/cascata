@@ -8,7 +8,7 @@
  * of entries has (`, ` or `,\n  `) is the gap a new entry gets.
  */
 
-import { breakLengthAt, indentationOf, isBlank, isBreak, lineStartOf, skipBlanksForward, startsItsLine } from "./text.js";
+import { indentationOf, isBlank, isBreak, lineStartOf, skipBlanksForward, startsItsLine } from "./text.js";
 
 export interface FlowEntry {
   /** The first byte of the entry: its key, or its value if it has none. */
@@ -129,10 +129,4 @@ export function flowRemove(bytes: Uint8Array, box: FlowBox, index: number): Text
   let comma = entry.start;
   while (comma > previous.end && bytes[comma] !== 0x2c) comma -= 1;
   return { start: comma, end: entry.end, text: "" };
-}
-
-/** The break that follows `at`, if any (used to keep a line ending whole). */
-export function breakAfter(bytes: Uint8Array, at: number): string {
-  const length = breakLengthAt(bytes, at);
-  return length === 0 ? "" : new TextDecoder().decode(bytes.subarray(at, at + length));
 }

@@ -52,16 +52,24 @@ function done(tree: Plain, asks: readonly Ask[], at = ""): Plain {
   return Object.fromEntries([...kept, ...come.map((a) => [a.path.slice(a.path.lastIndexOf("/") + 1), 2] as const)]);
 }
 
-/** What is wrong with the file `asks` leave together, or nothing where two of them overlap. */
-function wrong(text: string, asks: readonly Ask[]): string | undefined {
+/** One opened document's answer to each ask, asked once: every answer is against the bytes as opened. */
+function answers(text: string): (ask: Ask) => Edit | undefined {
   const document = open(text);
-  const edits: Edit[] = [];
-  for (const { op, path } of asks) {
-    const result = op === "add" ? document.add(path, 2n) : document.remove(path);
-    if (!result.ok) return undefined; // a refusal is no edit, so nothing to join
-    edits.push(result.edit);
-  }
-  if (overlap(edits)) return undefined;
+  const given = new Map<string, Edit | undefined>();
+  return ({ op, path }) => {
+    const ask = `${op} ${path}`;
+    if (!given.has(ask)) {
+      const result = op === "add" ? document.add(path, 2n) : document.remove(path);
+      given.set(ask, result.ok ? result.edit : undefined);
+    }
+    return given.get(ask);
+  };
+}
+
+/** What is wrong with the file `asks` leave together, or nothing where two of them overlap. */
+function wrong(text: string, asks: readonly Ask[], answer = answers(text)): string | undefined {
+  const edits = asks.map(answer).filter((edit) => edit !== undefined);
+  if (edits.length < asks.length || overlap(edits)) return undefined; // a refusal is no edit, so nothing to join
   const left = together(text, edits);
   const says = plain(left);
   const asked = done(plain(text) as Plain, asks);
@@ -110,11 +118,12 @@ describe("edits of one opened YAML document, applied together", () => {
       walk(plain(text) as Plain, "");
       const apart = (group: readonly Ask[]): boolean => group.every((a, i) => group.every((b, j) => i >= j || !related(a.path, b.path)));
       const failures: string[] = [];
+      const answer = answers(text);
       for (const a of asks) {
         for (const b of asks) {
           if (!apart([a, b])) continue;
-          failures.push(...[wrong(text, [a, b])].filter((f) => f !== undefined));
-          for (const c of asks) if (apart([a, b, c])) failures.push(...[wrong(text, [a, b, c])].filter((f) => f !== undefined));
+          failures.push(...[wrong(text, [a, b], answer)].filter((f) => f !== undefined));
+          for (const c of asks) if (apart([a, b, c])) failures.push(...[wrong(text, [a, b, c], answer)].filter((f) => f !== undefined));
         }
       }
       expect(failures.slice(0, 5), `${failures.length} in all`).toEqual([]);

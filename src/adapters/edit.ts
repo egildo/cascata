@@ -16,7 +16,9 @@
  * own adapter measured when it read the document (`yaml/write.ts` asks the
  * `yaml` document `parseYaml` already holds; `json/write.ts` asks the tree
  * the JSON scanner built), so the writer cannot disagree with the reader about
- * where a byte is. This file is the format-blind part: the three laws, the
+ * where a byte is. What to write there is `json/insert.ts`'s for JSON and, for
+ * YAML, `@stenographers/yaml`'s (`yaml/edits.ts`), which opens the document again
+ * for each edit it is asked. This file is the format-blind part: the three laws, the
  * kind rule (FR-006), what a number looks like, and the safety net — every
  * edit is applied to a copy and read back, and one that does not read back as
  * the value set is refused rather than returned.
@@ -25,7 +27,7 @@
 import { createDiagnostic, type Diagnostic } from "../diagnostics/diagnostic.js";
 import type { DiagnosticCode } from "../diagnostics/codes.js";
 import type { Node, ScalarKind } from "../model/node.js";
-import { ARRAY_INDEX, resolvePointer, unescapePointerSegment } from "../model/pointer.js";
+import { ARRAY_INDEX, unescapePointerSegment } from "../model/pointer.js";
 import { createSourceSpan, type Origin, type SourceSpan } from "../model/span.js";
 import { resolveLimits, type ParseLimits } from "./limits.js";
 import { dataEqualsNode, equalsValue, hasLoneSurrogate, inspectData, isContainerData, plainScalarText, type EditData, type EditValue } from "./edit-data.js";
@@ -33,9 +35,9 @@ import { treeMatches, type Op } from "./readback.js";
 import { amendValue, isInside, type AmendOperation, type AmendResult } from "./amend.js";
 
 export type { AmendOperation, AmendResult };
-import type { Plan } from "./plan.js";
+import { edit, type Plan } from "./plan.js";
 import { openJson, parseBack as parseBackJson, renderJsonString } from "./json/write.js";
-import { openYaml, parseBack as parseBackYaml, renderYamlString, yamlNonFinite, yamlPadding } from "./yaml/write.js";
+import { openYaml, parseBack as parseBackYaml } from "./yaml/write.js";
 
 export type { EditData, EditValue } from "./edit-data.js";
 
@@ -99,11 +101,10 @@ export interface Found {
   /** YAML, under `"warn"` and `"allow"` (v1.12 FR-007): the pointer of every node of the document that holds these bytes, read before the edit — each must read the value set after it. */
   readonly copies?: readonly string[];
   /**
-   * YAML (v1.12 FR-010): the value of a key written with no value at all (`? a`). `indicator` is what the
-   * edit must add before the value — a line break, the key's indentation and `: ` — or `undefined` in a
-   * flow collection, where the value is refused rather than spelled.
+   * YAML (v1.12 FR-010): the value of a key written with no value at all (`? a`). In a flow collection it is
+   * refused rather than spelled.
    */
-  readonly bareKey?: { readonly indicator: string | undefined };
+  readonly bareKey?: true;
   /**
    * YAML (v1.12 FR-011): the scalar's explicit tag. `holds` is the one kind the tag can hold. `drop` is
    * where the tag starts and where the bytes kept after it begin (an anchor, a comment, a line break, then
@@ -196,12 +197,12 @@ interface Doc {
  * are always against them, never against an edit it has given, so the edits it answers are independent and a
  * caller applies several together only where they do not overlap (the Language Server Protocol's rule for a batch of
  * text edits). `locate` costs no parse after the opening; `setValue`, `add` and `remove` cost one, their read-back,
- * and only when they answer an edit to check.
+ * and only when they answer an edit to check; in YAML the package that writes the edit reads the document besides.
  *
- * **Two limits of "independent", documented because the read-back cannot see them** (the parked batch read-back would):
- * an `add` into an *empty* container rewrites the `{}` or `[]`, so two such adds overlap and the caller must reopen between
- * them; and `remove`s of every entry of one mapping, answered one at a time and applied together, leave `walls:` with
- * nothing under it, which reads as null. Each edit alone is right.
+ * **In YAML, edits that would break the document together overlap**: two `add`s into an *empty* container, which rewrite the
+ * `{}` or `[]`; two at the end of a file with no line break there; `remove`s of every entry of one container. The caller
+ * reopens between them. **In JSON the last are not caught**: a container's last entries removed while one is added leave a
+ * stray comma, though each edit alone is right.
  */
 export interface OpenedDocument {
   /** As the one-shot `locate`, over the bytes as opened. */
@@ -347,11 +348,6 @@ export function kindForValue(value: EditValue, replaced: Node): ScalarKind {
   return "float";
 }
 
-function scalarText(value: EditValue, kind: ScalarKind, options: EditOptions, found: Found): string | undefined {
-  if (kind !== "string") return plainScalarText(value, kind, options.format === "yaml" ? yamlNonFinite : undefined);
-  return options.format === "yaml" ? renderYamlString(value as string, found) : renderJsonString(value as string);
-}
-
 function describeValue(value: EditData): string {
   if (Array.isArray(value)) return `a sequence of ${value.length}`;
   if (value instanceof Map) return `a mapping of ${value.size}`;
@@ -429,44 +425,15 @@ function setValueIn(doc: Doc, pointer: string, value: EditData): SetValueResult 
   if (typeof value === "string" && hasLoneSurrogate(value)) {
     return refuse("edit-unrepresentable", "A string with an unpaired UTF-16 surrogate cannot be encoded as UTF-8");
   }
-
   const kind = kindForValue(value, found.node);
+  const failure = `${describeValue(value)} could not be written here and read back as the same value`;
+  // Every place that shared the value's bytes before the edit reads the value set after it (v1.12 FR-007).
+  const ops: Op[] = [...new Set([pointer, ...(found.copies ?? [])])].map((at) => ({ kind: "replace", path: segmentsOf(at), data: value, scalar: kind }));
+  if (options.format === "yaml") return finish(doc, doc.format.replace(found, pointer, value), ops, found.span, diagnostics, failure);
 
-  const text = scalarText(value, kind, options, found);
-  if (text === undefined) {
-    return refuse("edit-unrepresentable", `${options.format.toUpperCase()} has no spelling for ${describeValue(value)}`);
-  }
-  let spelled = text;
-  if (found.bareKey !== undefined) {
-    // A key with no value (`? a`): the value needs the indicator the document lacks, on its own line (v1.12 FR-010).
-    if (found.bareKey.indicator === undefined) return refuse("edit-bare-key-in-flow", "A key with no value inside a flow collection is not written; only a key that has a value, or a block mapping's `? key`, can take one");
-    spelled = found.bareKey.indicator + yamlPadding(bytes, found.start, text).trimStart();
-  } else if (options.format === "yaml" && found.end === found.start) {
-    spelled = yamlPadding(bytes, found.start, text);
-  }
-  let start = found.start;
-  let encoded = new TextEncoder().encode(spelled);
-  if (found.tag !== undefined && found.tag.holds !== kind) {
-    // A tag that cannot hold the value is not written over it (v1.12 FR-011): the edit widens over the tag and the
-    // space after it, and carries again whatever sat between them and the value (an anchor written after the tag).
-    // `yaml` resolved a tag, so its tokens hold one (v1.12.1): not finding it is a bug, not the document's fault.
-    const drop = found.tag.drop();
-    if (drop === undefined) throw new Error("Internal error: setValue(): the value has an explicit tag, and the parser's tokens show none");
-    const kept = bytes.subarray(drop.kept, found.start);
-    const joined = new Uint8Array(kept.length + encoded.length);
-    joined.set(kept, 0);
-    joined.set(encoded, kept.length);
-    start = drop.start;
-    encoded = joined;
-  }
-  const edit: Edit = { start, end: found.end, bytes: encoded };
-
-  // The safety net: read the edit back. A value that does not come back as the
-  // value set (an explicit `!!str` tag over a number, say) is refused, not returned.
-  if (!readsBack(doc, [pointer, ...(found.copies ?? [])], edit, kind, value)) {
-    return refuse("edit-read-back", `${describeValue(value)} could not be written here and read back as the same value`);
-  }
-  return { ok: true, edit, diagnostics };
+  const text = kind === "string" ? renderJsonString(value as string) : plainScalarText(value, kind, undefined);
+  if (text === undefined) return refuse("edit-unrepresentable", `JSON has no spelling for ${describeValue(value)}`);
+  return finish(doc, edit(found.start, found.end, text), ops, found.span, diagnostics, failure);
 }
 
 const segmentsOf = (pointer: string): string[] => (pointer === "" ? [] : pointer.slice(1).split("/").map(unescapePointerSegment));
@@ -603,16 +570,5 @@ function sharedInfo(found: Found): Diagnostic {
     message: `This value is shared; the edit also changes ${others.length === 1 ? "the place an alias shares it" : `the ${others.length} places aliases share it`}`,
     primary: found.span,
     related: others.map((span) => ({ label: "an alias that shares this value", span })),
-  });
-}
-
-function readsBack(doc: Doc, pointers: readonly string[], edit: Edit, kind: ScalarKind, value: EditValue): boolean {
-  const tree = parseBackOf(doc, applyTo(doc.bytes, edit));
-  if (tree === undefined) return false;
-  // The pointer asked about, and under "warn" and "allow" every place that shared the value's bytes before the edit
-  // (v1.12 FR-007): each reads the value set, or the edit did not land where the value is held.
-  return pointers.every((at) => {
-    const node = resolvePointer(tree, at);
-    return node !== undefined && equalsValue(node, kind, value);
   });
 }

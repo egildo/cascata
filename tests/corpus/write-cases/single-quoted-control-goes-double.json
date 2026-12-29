@@ -12,7 +12,7 @@
     "edit": {
       "start": 3,
       "end": 6,
-      "bytes": "\"a\\x01b\""
+      "bytes": "\"a\\u0001b\""
     }
   }
 }

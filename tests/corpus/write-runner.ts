@@ -287,7 +287,11 @@ function runScalarSetValue(testCase: WriteCase, bytes: Uint8Array, edit: { reado
   const blanksBefore = tagDrop?.[1] ?? "";
   const kept = tagDrop?.[2] ?? "";
   const widenedOverTag = edit.start < replaced.span.start && tagDrop !== null && text.startsWith(kept) && (blanksBefore === "" || /^[\r\n]/.test(kept));
-  if ((replaced.span.start !== edit.start && !widenedOverTag) || replaced.span.end !== edit.end) {
+  // A value of no bytes has nothing to replace: the edit is an insertion there or before the blanks that lead to it, and may take
+  // in what stands before it and carry it again first, so that an edit beside it overlaps.
+  const decode = (from: number, to: number): string => new TextDecoder().decode(bytes.subarray(from, to));
+  const inserted = replaced.span.start === replaced.span.end && edit.end <= replaced.span.start && /^[ \t]*$/.test(decode(edit.end, replaced.span.start)) && text.startsWith(decode(edit.start, edit.end));
+  if (!inserted && ((replaced.span.start !== edit.start && !widenedOverTag) || replaced.span.end !== edit.end)) {
     failures.push(`L3: the edit range ${edit.start}-${edit.end} is not the value's span ${replaced.span.start}-${replaced.span.end}`);
   }
   const kind = expectedKind(value, replaced);

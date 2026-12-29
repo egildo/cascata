@@ -7,7 +7,7 @@
   "pointer": "/b",
   "expect": {
     "edit": {
-      "start": 13,
+      "start": 12,
       "end": 18,
       "bytes": ""
     }

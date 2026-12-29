@@ -5,8 +5,10 @@
  * then an `add` or a `remove` is asked of it at a place the reader says exists. Whenever the writer answers an edit:
  *   - the edited document parses, and its tree is the original with the operation applied -- judged here, by a restatement
  *     that does not touch the writer's own comparison;
- *   - an add into a non-empty container is an insertion (an empty range); a remove from one with other entries leaves
- *     nothing in its place (empty text); every other byte of the document is where it was (L3);
+ *   - an add into a non-empty container is an insertion: the file is the document with one run of bytes put in; a remove from
+ *     one with other entries writes nothing that was not there. In JSON the edit says so itself (an empty range, empty text); a
+ *     YAML edit may take in bytes beside the entry and write them again, so that edits that cannot stand together overlap;
+ *   - every other byte of the document is where it was (L3);
  *   - no comment the operation does not name is lost.
  * And it never answers `edit-read-back`: that code is the writer's safety net, and a net that catches a generated
  * document is a defect found. (Shapes the writer is documented to refuse are not generated.)
@@ -257,6 +259,20 @@ function applyEdit(text: string, edit: { start: number; end: number; bytes: Uint
   return DEC.decode(bytes.subarray(0, edit.start)) + DEC.decode(edit.bytes) + DEC.decode(bytes.subarray(edit.end));
 }
 
+/** Whether every character of `part` stands in `whole`, in order: `whole` is `part` with something put in, `part` is `whole` with something taken out. */
+function within(part: string, whole: string): boolean {
+  let at = 0;
+  for (const character of whole) if (character === part[at]) at += 1;
+  return at === part.length;
+}
+
+/** Whether `longer` is `shorter` with one run of characters put in. */
+function inserted(shorter: string, longer: string): boolean {
+  let head = 0;
+  while (head < shorter.length && shorter[head] === longer[head]) head += 1;
+  return longer.endsWith(shorter.slice(head));
+}
+
 const comments = (text: string): string[] => [...text.matchAll(/(?:^|[ \t])(#[^\r\n]*)/gm)].map((match) => match[1] ?? "");
 
 // --- the property --------------------------------------------------------------------------
@@ -314,7 +330,7 @@ function property(format: "yaml" | "json", generate: (r: Rng) => string, trials:
         if (reread === undefined) note(`add ${pointerOf(segments)}: the edited document does not parse:\n${JSON.stringify(after)}`);
         else if (canon(reread) !== canon(expected)) note(`add ${pointerOf(segments)}: not the original with the entry added:\n${JSON.stringify(after)}`);
         const emptied = "m" in home.plain ? home.plain.m.size === 0 : (home.plain as { q: Plain[] }).q.length === 0;
-        if (!emptied && result.edit.start !== result.edit.end) note(`add ${pointerOf(segments)} into a non-empty container is not an insertion`);
+        if (!emptied && (format === "json" ? result.edit.start !== result.edit.end : !inserted(text.replace(/^\uFEFF/, ""), after))) note(`add ${pointerOf(segments)} into a non-empty container is not an insertion:\n${JSON.stringify(after)}`);
         if (!comments(text).every((c) => comments(after).includes(c))) note(`add ${pointerOf(segments)}: a comment was lost:\n${JSON.stringify(after)}`);
       } else {
         // remove an entry
@@ -335,8 +351,8 @@ function property(format: "yaml" | "json", generate: (r: Rng) => string, trials:
         const reread = plainOf(after, format);
         if (reread === undefined) note(`remove ${pointerOf(segments)}: the edited document does not parse:\n${JSON.stringify(after)}`);
         else if (canon(reread) !== canon(expected)) note(`remove ${pointerOf(segments)}: not the original with the entry gone:\n${JSON.stringify(after)}`);
-        if (size > 1 && result.edit.bytes.length !== 0 && !(format === "yaml" && /^\s*$/.test(DEC.decode(result.edit.bytes)))) {
-          note(`remove ${pointerOf(segments)} left bytes in place of an entry that has siblings: ${JSON.stringify(DEC.decode(result.edit.bytes))}`);
+        if (size > 1 && (format === "json" ? result.edit.bytes.length !== 0 : !within(after, text))) {
+          note(`remove ${pointerOf(segments)} put something in place of an entry that has siblings:\n${JSON.stringify(after)}`);
         }
         const removed = DEC.decode(ENC.encode(text).subarray(result.edit.start, result.edit.end));
         const lost = comments(text).filter((c) => !comments(after).includes(c));

@@ -24,9 +24,9 @@
   },
   "expect": {
     "edit": {
-      "start": 23,
+      "start": 14,
       "end": 34,
-      "bytes": "a:\n            b: 1"
+      "bytes": "\n        a:\n            b: 1"
     }
   }
 }

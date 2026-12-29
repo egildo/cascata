@@ -11,9 +11,9 @@
   "sharedEdits": "warn",
   "expect": {
     "edit": {
-      "start": 14,
+      "start": 13,
       "end": 14,
-      "bytes": "\n  : 1.0"
+      "bytes": "k\n  : 1.0"
     }
   }
 }

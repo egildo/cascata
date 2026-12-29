@@ -103,23 +103,17 @@ describe("v1.15 FR-016 -- removing every entry in turn, reopening between, ends 
   }
 });
 
-describe("v1.15 ruling 2 -- the documented limit: independent edits, each right alone, can break the kind law together", () => {
-  it("removing every entry of a mapping, one edit each, then applying them together leaves `walls:` with nothing under it", () => {
+describe("v1.15 ruling 2 -- independent edits that together would break the kind law overlap (the documented limit, ended)", () => {
+  it("removing every entry of a mapping, one edit each: each alone keeps a mapping, and the two overlap, so an applier refuses them", () => {
+    // Until `@stenographers/yaml` they were [7,15) and [15,23): applied together they left `walls:` with nothing under it, a null.
     const text = "walls:\n  W1: 1\n  W2: 2\nnext: 1\n";
     const document = open(text);
     const first = document.remove("/walls/W1");
     const second = document.remove("/walls/W2");
     if (!first.ok || !second.ok) throw new Error("refused");
-    // Each alone is right: the mapping keeps one entry.
-    expect(read(apply(text, first.edit)).type).toBe("mapping");
-    // Applied together (they do not overlap) the mapping is empty and has no `{}`: it reads as null.
-    const together = DEC.decode(ENC.encode(text).subarray(0, 7)) + DEC.decode(ENC.encode(text).subarray(23));
-    expect(together).toBe("walls:\nnext: 1\n");
-    const tree = read(together);
-    const walls = tree.type === "mapping" ? tree.entries.get("walls") : undefined;
-    expect(walls?.type === "scalar" ? walls.kind : walls?.type).toBe("null");
-    // The two edits are [7,15) and [15,23): adjacent, not overlapping, so an applier accepts them.
-    expect([first.edit.start, first.edit.end, second.edit.start, second.edit.end]).toEqual([7, 15, 15, 23]);
+    expect(apply(text, first.edit)).toBe("walls:\n  W2: 2\nnext: 1\n");
+    expect(apply(text, second.edit)).toBe("walls:\n  W1: 1\nnext: 1\n");
+    expect(first.edit.start < second.edit.end && second.edit.start < first.edit.end).toBe(true);
   });
 });
 
