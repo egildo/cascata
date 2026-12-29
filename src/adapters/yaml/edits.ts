@@ -160,7 +160,11 @@ export function planYamlReplace(facts: Facts, found: Found, data: EditData): Pla
   const value = plain ? standIn(spellings, spelled(data, found.inFlow), "string") : withStandIns(facts, data, found.node, spellings, kind);
   const plan = planOf(facts, opened.document.write(opened.path, value), spellings);
   // An empty document's value is where the reader found it, ahead of any comments; the package would put it after them.
-  if (plan.ok && site.node === null && site.parent === undefined) return edit(found.start, found.end, plan.text.replace(/^\s+/, ""));
+  if (plan.ok && site.node === null && site.parent === undefined) {
+    // After a comment that ends the file with no line break, its answer writes the comment's last character again, which stays where it is.
+    const again = decoder.decode(facts.bytes.subarray(plan.start, plan.end)).length;
+    return edit(found.start, found.end, plan.text.slice(again).replace(/^\s+/, ""));
+  }
   if (!plan.ok || drop === undefined || plan.start <= drop.start) return plan;
   // The tag goes, and what stood between it and the value (an anchor, a comment, a line break) is written again.
   return edit(drop.start, plan.end, decoder.decode(facts.bytes.subarray(drop.kept, plan.start)) + plan.text);
