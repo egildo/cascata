@@ -1,0 +1,14 @@
+$adopts: ./core.yaml
+types:
+  entry:
+    demand:
+      type: mapping
+      seal: closed
+      keys:
+        kind:
+          demand:
+            type: string
+keys:
+  item:
+    demand:
+      type: entry

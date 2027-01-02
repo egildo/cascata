@@ -1,0 +1,10 @@
+{
+  "name": "S007: a named type narrowed with seal: closed admits the keys the ancestor's own type declared at that position (v0.7 FR-009b)",
+  "cites": "v0.7 FR-009b",
+  "fixtureDir": "seal/accumulated-in-named-type",
+  "entry": "config.yaml",
+  "sandboxRoot": ".",
+  "expect": {
+    "ok": true
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "name": "S011: but never the keys of the other alternative: a union of closed types stays a choice (v0.7 FR-009b)",
+  "cites": "v0.7 FR-009b",
+  "fixtureDir": "seal/accumulated-union-mixed",
+  "entry": "config.yaml",
+  "sandboxRoot": ".",
+  "expect": {
+    "ok": false,
+    "diagnostics": [
+      {
+        "code": "type-mismatch",
+        "document": "config.yaml",
+        "line": 3,
+        "column": 3,
+        "pointer": "/shape",
+        "demand": {
+          "pointer": "/keys/shape/demand/type",
+          "document": "house.yaml",
+          "line": 22,
+          "column": 13
+        },
+        "pedigreePosition": 1
+      }
+    ]
+  }
+}

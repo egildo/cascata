@@ -1,0 +1,9 @@
+$adopts: ./core.yaml
+keys:
+  shape:
+    demand:
+      seal: closed
+      keys:
+        label:
+          demand:
+            type: string

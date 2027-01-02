@@ -1,0 +1,26 @@
+{
+  "name": "S008: and still refuses, once, the key neither type declared (v0.7 FR-009b)",
+  "cites": "v0.7 FR-009b",
+  "fixtureDir": "seal/accumulated-in-named-type-stray",
+  "entry": "config.yaml",
+  "sandboxRoot": ".",
+  "expect": {
+    "ok": false,
+    "diagnostics": [
+      {
+        "code": "seal-violation",
+        "document": "config.yaml",
+        "line": 5,
+        "column": 10,
+        "pointer": "/item/extra",
+        "demand": {
+          "pointer": "/types/entry/demand/seal",
+          "document": "house.yaml",
+          "line": 6,
+          "column": 13
+        },
+        "pedigreePosition": 1
+      }
+    ]
+  }
+}

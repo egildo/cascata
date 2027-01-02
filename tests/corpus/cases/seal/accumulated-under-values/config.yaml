@@ -1,0 +1,5 @@
+$schema: ./house.yaml
+environments:
+  prod:
+    url: https://example.com
+    region: eu

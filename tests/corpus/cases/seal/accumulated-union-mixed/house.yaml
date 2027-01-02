@@ -1,0 +1,22 @@
+$adopts: ./core.yaml
+types:
+  circle:
+    demand:
+      type: mapping
+      seal: closed
+      keys:
+        radius:
+          demand:
+            type: int
+  square:
+    demand:
+      type: mapping
+      seal: closed
+      keys:
+        side:
+          demand:
+            type: int
+keys:
+  shape:
+    demand:
+      type: circle | square

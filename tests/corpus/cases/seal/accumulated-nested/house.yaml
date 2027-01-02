@@ -1,0 +1,9 @@
+$adopts: ./core.yaml
+keys:
+  network:
+    demand:
+      seal: closed
+      keys:
+        port:
+          demand:
+            type: int

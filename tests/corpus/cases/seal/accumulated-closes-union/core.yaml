@@ -1,0 +1,19 @@
+types:
+  circle:
+    demand:
+      type: mapping
+      keys:
+        radius:
+          demand:
+            type: int
+  square:
+    demand:
+      type: mapping
+      keys:
+        side:
+          demand:
+            type: int
+keys:
+  shape:
+    demand:
+      type: circle | square

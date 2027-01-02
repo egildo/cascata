@@ -1,0 +1,10 @@
+$adopts: ./core.yaml
+keys:
+  list:
+    demand:
+      items:
+        seal: closed
+        keys:
+          kind:
+            demand:
+              type: string

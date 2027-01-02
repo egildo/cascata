@@ -1,0 +1,26 @@
+{
+  "name": "S005: and still refuses, once, the nested key neither of them declared, citing the layer that closes (v0.7 FR-007)",
+  "cites": "v0.7 FR-007",
+  "fixtureDir": "seal/accumulated-nested-stray",
+  "entry": "config.yaml",
+  "sandboxRoot": ".",
+  "expect": {
+    "ok": false,
+    "diagnostics": [
+      {
+        "code": "seal-violation",
+        "document": "config.yaml",
+        "line": 5,
+        "column": 10,
+        "pointer": "/network/proxy",
+        "demand": {
+          "pointer": "/keys/network/demand/seal",
+          "document": "house.yaml",
+          "line": 5,
+          "column": 13
+        },
+        "pedigreePosition": 1
+      }
+    ]
+  }
+}

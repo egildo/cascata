@@ -1,0 +1,5 @@
+$adopts: ./core.yaml
+seal: closed
+keys:
+  lang:
+    provide: en

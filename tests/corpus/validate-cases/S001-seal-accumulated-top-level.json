@@ -1,0 +1,10 @@
+{
+  "name": "S001: a schema that closes the top level admits the keys its ancestor declared (SPEC.md §6.3, §9) (v0.7 FR-009a)",
+  "cites": "v0.7 FR-009a",
+  "fixtureDir": "seal/accumulated-top-level",
+  "entry": "config.yaml",
+  "sandboxRoot": ".",
+  "expect": {
+    "ok": true
+  }
+}

@@ -1,0 +1,10 @@
+$adopts: ./core.yaml
+keys:
+  environments:
+    demand:
+      values:
+        seal: closed
+        keys:
+          region:
+            demand:
+              type: string

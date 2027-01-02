@@ -1,0 +1,6 @@
+$adopts: ./core.yaml
+seal: closed
+keys:
+  kind:
+    demand:
+      type: string

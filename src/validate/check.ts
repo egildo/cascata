@@ -38,6 +38,7 @@ import type { DelegationHop } from "../model/reference.js";
 import { pointerFromPath, resolvePointer } from "../model/pointer.js";
 import { checkGlobPattern } from "./glob.js";
 import type { Layer, MergedConfiguration } from "../merge/provenance.js";
+import { readKeysVocabulary } from "../merge/strategy.js";
 import { createDiagnostic, type Diagnostic } from "../diagnostics/diagnostic.js";
 import { readDemandVocabulary, readNestedKeysMapping, recursiveVocabularyProblems, vocabularyProblemsForLayer, localNameOf, MAX_DEMAND_DEPTH, type DemandKeyword, type RawDemand } from "./vocabulary.js";
 import { checkEnum, checkMax, checkMaxLength, checkMin, checkMinLength, checkPattern, requiredViolationCause, type ViolationSite } from "./constraints.js";
@@ -45,6 +46,7 @@ import { dedupeViolations, renderViolation, type Demand, type Violation, type Vi
 import { allDeclarations, typeVocabularyProblems, builtinCollisionDiagnostics, collisionDiagnostics, cycleDiagnostics, declarationsOfLayers, qualifierCollisionDiagnostics, resolveTypeName, type TypeDeclaration } from "./types.js";
 import { parseTypeExpression, type Alternative, type TypeExpression } from "./typeexpr.js";
 import { readDirectives, reservedKeyValue } from "./directives.js";
+import { DeclaredKeys, type PlacedDemand } from "./declared.js";
 import type { KeyFinalState } from "../merge/final.js";
 import { extend } from "../extend.js";
 
@@ -260,7 +262,7 @@ function matchesBuiltinLeaf(node: Node, name: string): boolean {
  * below it.
  *
  * The key is `decl` → `value` → `mergedPointer ∥ depth ∥ typeHops ∥
- * usageAccept`. Two of those are demonstrably load-bearing and are covered
+ * placedBy ∥ optional ∥ usageAccept`. Two of those are demonstrably load-bearing and are covered
  * by cases built to collide without them
  * (`tests/unit/composition-bound.test.ts`): **`decl`**, since two named
  * types can be checked against one value at one pointer, and
@@ -280,12 +282,11 @@ function matchesBuiltinLeaf(node: Node, name: string): boolean {
  *
  * `ctx.usageLayer` is deliberately **not** in the key: this function
  * overwrites it with `decl.layer` before doing anything, so it cannot
- * affect the result — and two schema layers checking one value through one
- * type therefore share a cache entry, which is correct and is what
- * whole-chain validation's redundancy (§5.4) has always meant. Both layers
- * still append the violations, so the diagnostic is still reported once per
- * layer; a cache that *deduplicated* there would be changing the answer,
- * which FR-005 forbids as firmly as confusing two subtrees.
+ * affect the result. `ctx.placedBy` and `ctx.optional` **are**: a `seal:
+ * closed` inside the type counts the keys declared above the layer that
+ * *used* the type, so two layers using one type on one value can get two
+ * answers (`declared.ts`). Both are small — one entry per layer, twice — so
+ * the walk stays bounded.
  * `ctx.configuration` and `ctx.allDecls` are not in the key either — they
  * are fixed for the life of one `checkConfiguration` call, which is exactly
  * the cache's lifetime.
@@ -309,7 +310,7 @@ function checkNamedType(decl: TypeDeclaration, value: Node, usageAccept: readonl
   // or in a §9.1 type name, so no two distinct key tuples can render to one
   // string. (Two *strings* would be enough for a Map, but a collision here
   // would be a wrong answer rather than a slow one.)
-  const key = `${mergedPointer}\u0000${ctx.depth}\u0000${ctx.typeHops}\u0000${usageAccept === undefined ? "" : usageAccept.join("\u0000")}`;
+  const key = `${mergedPointer}\u0000${ctx.depth}\u0000${ctx.typeHops}\u0000${ctx.placedBy}\u0000${ctx.optional}\u0000${usageAccept === undefined ? "" : usageAccept.join("\u0000")}`;
   const hit = byValue.get(key);
   if (hit !== undefined) {
     return hit;
@@ -340,7 +341,8 @@ function checkNamedTypeUncached(decl: TypeDeclaration, value: Node, usageAccept:
   const declaredAccept = decl.accept;
   if (declaredAccept !== undefined && declaredAccept.length > 0) {
     const narrowed = usageAccept ?? declaredAccept;
-    const matchesAny = narrowed.some((altName) => matchesResolvedName(altName, value, typeCtx, mergedPointer));
+    const alternativeCtx: WalkContext = { ...typeCtx, optional: ctx.optional || narrowed.length > 1 };
+    const matchesAny = narrowed.some((altName) => matchesResolvedName(altName, value, alternativeCtx, mergedPointer));
     if (!matchesAny) {
       const declaring: DeclaringContext = { layer: decl.layer, layerRank: decl.layerRank, pointerPath: ["types", decl.name, "accept"] };
       violations.push(toViolation(ctx.configuration, mergedPointer, mismatchSite(value, `one of [${narrowed.join(", ")}]`, declaring, decl.span)));
@@ -467,7 +469,8 @@ function checkTypeExpressionWithAccept(typeNode: Node, value: Node, ctx: WalkCon
     }
   }
 
-  const matches = expr.alternatives.some((alt) => alternativeMatchesBoolean(alt, value, ctx, mergedPointer));
+  const alternativeCtx: WalkContext = { ...ctx, optional: true };
+  const matches = expr.alternatives.some((alt) => alternativeMatchesBoolean(alt, value, alternativeCtx, mergedPointer));
   if (matches) {
     return [];
   }
@@ -516,6 +519,12 @@ function toViolation(configuration: MergedConfiguration, anchorMergedPointer: st
 interface WalkContext {
   readonly configuration: MergedConfiguration;
   readonly usageLayer: Layer;
+  /** The rank of the schema layer whose walk this is. Unlike `usageLayer`, a named type does not change it: a type's body is placed by whoever used the type. */
+  readonly placedBy: number;
+  /** Inside one alternative of several (a union, or an `accept` of two or more). */
+  readonly optional: boolean;
+  /** What a `seal: closed` may count beyond its own `keys` (`declared.ts`). */
+  readonly declared: DeclaredKeys;
   readonly allDecls: readonly TypeDeclaration[];
   /** Structural levels consumed so far — one per `keys`/`items`/`values` descent. Bounded by `MAX_DEMAND_DEPTH` (v0.5 FR-025). */
   readonly depth: number;
@@ -552,7 +561,7 @@ interface WalkContext {
   readonly dedupe: boolean;
 }
 
-/** `decl → value → (mergedPointer ∥ depth ∥ typeHops ∥ usageAccept) → violations`. Lives exactly as long as one `checkConfiguration` call, which is why the configuration and the declaration set are not part of the key. */
+/** `decl → value → (mergedPointer ∥ depth ∥ typeHops ∥ placedBy ∥ optional ∥ usageAccept) → violations`. Lives exactly as long as one `checkConfiguration` call, which is why the configuration and the declaration set are not part of the key. */
 type NamedTypeMemo = Map<TypeDeclaration, Map<Node, Map<string, Violation[]>>>;
 
 function parentPointerOf(pointer: string): string {
@@ -629,10 +638,10 @@ function checkDemand(raw: RawDemand, value: Node | undefined, demandPointerPath:
       // v0.7: seal lives in the demand vocabulary now — checked here,
       // using `raw` wholesale (not just this one keyword's own value),
       // since the closed-check needs `raw`'s own `keys` sibling too. See
-      // this file's own "seal" section (sealClosedSites) for why no
-      // cross-layer accumulation is needed.
+      // this file's own "seal" section (sealClosedSites).
       const declaring: DeclaringContext = { ...usageDeclaringBase, pointerPath: [...demandPointerPath, "seal"] };
-      for (const site of sealClosedSites(raw, value)) {
+      const sealing: PlacedDemand = { raw, scope: ctx.usageLayer.rank, rank: ctx.placedBy, optional: ctx.optional };
+      for (const site of sealClosedSites(sealing, value, mergedPointer, ctx.declared)) {
         violations.push(toViolation(ctx.configuration, mergedPointer, siteAt(site, declaring, keywordValue.span)));
       }
     }
@@ -741,7 +750,7 @@ function depthLimitViolation(node: Node, ctx: WalkContext, pointerPath: readonly
 }
 
 /** Check one schema layer's own top-level `keys.<name>.demand` against `configuration.tree`. */
-function violationsForLayer(configuration: MergedConfiguration, layer: Layer, allDecls: readonly TypeDeclaration[], memo: NamedTypeMemo | undefined, dedupe: boolean): Violation[] {
+function violationsForLayer(configuration: MergedConfiguration, layer: Layer, declared: DeclaredKeys, allDecls: readonly TypeDeclaration[], memo: NamedTypeMemo | undefined, dedupe: boolean): Violation[] {
   if (layer.role !== "schema") {
     return [];
   }
@@ -750,7 +759,7 @@ function violationsForLayer(configuration: MergedConfiguration, layer: Layer, al
   for (const [keyName, raw] of vocabulary) {
     const keyPointer = pointerFromPath([keyName]);
     const value = resolvePointer(configuration.tree, keyPointer);
-    extend(violations, checkDemand(raw, value, ["keys", keyName, "demand"], keyPointer, { configuration, usageLayer: layer, allDecls, depth: 0, typeHops: 0, memo, dedupe }));
+    extend(violations, checkDemand(raw, value, ["keys", keyName, "demand"], keyPointer, { configuration, usageLayer: layer, placedBy: layer.rank, optional: false, declared, allDecls, depth: 0, typeHops: 0, memo, dedupe }));
   }
   return violations;
 }
@@ -875,57 +884,36 @@ function typeUsageProblems(layers: readonly Layer[], allDecls: readonly TypeDecl
 
 // --- seal (v0.7, SPEC.md §6.3/§9 amended) -------------------------------------------------------
 //
-// `seal` moved into the `demand` vocabulary during implementation
-// (governance finding, reported in full): a per-key `seal` could not
-// reach a nested mapping or the inside of a named type, and the
-// meta-schema needs both. As an ordinary demand keyword it needs **no
-// whole-stack pre-resolution and no dedicated weakening diagnostic** —
-// `src/merge/seal.ts` (whole-stack `seal`/`final` resolution) no longer
-// exists; only `src/merge/final.ts` (`final` alone) remains. The reason
-// is the same one already established for named-type narrowing (SPEC.md
-// §15): whole-chain validation checks every schema layer's own `seal`
-// declaration at every position, every time, redundantly. If an ancestor
-// declares `seal: closed` at some position, that layer's own check keeps
-// firing on every subsequent resolution regardless of what any
-// descendant later declares — including a descendant's own `seal: open`,
-// which is therefore **inert**, not something requiring an explicit
-// refusal: "a widening needs no refusal... inert exactly where it would
-// otherwise do harm" (§15's own words for the identical situation).
-// Symmetrically, a descendant is free to *add* new declared children to
-// an already-closed struct's `keys` vocabulary without needing to touch
-// `seal` at all — the ancestor's own closed check still runs against
-// only what *it itself* declared, so genuinely new children a descendant
-// names are simply outside that one ancestor layer's own check, and nothing
-// here needs to "merge" declarations across layers to get this right.
+// `seal` is an ordinary demand keyword, so whole-chain validation (§5.4)
+// needs no weakening diagnostic for it: an ancestor's `closed` keeps firing
+// whatever a descendant declares later, a descendant's `seal: open`
+// included, which is therefore inert.
 //
-// Consequence: `seal: closed`'s enforcement is **entirely local** to one
-// `RawDemand` (one layer's own declaration at one position, or one
-// resolved named type's own declaration) — it needs no map, no pointer
-// bookkeeping, and no separate pass. `sealClosedSites` below is called
-// from exactly two places: `checkDemand`'s existing per-position walk
-// (ordinary keys, nested to arbitrary depth for free, since that walk
-// already recurses), and `checkNamedType`'s walk (so `seal` works inside
-// a named type too — the case named-type narrowing exists for).
+// What it counts is not one demand's own `keys`. §6.3 says the
+// **accumulated** vocabulary: every key declared at that position by the
+// layer that closes it or by a layer above. From v0.7 to v1.18.2 only the
+// closing demand's own keys were counted, so a descendant had to repeat an
+// ancestor's keys to close a mapping, where §5.1 calls a restatement
+// vacuous. `declared.ts` answers for nested positions, the loop in
+// `topLevelSealDiagnostics` for the document's own top level.
 
-/** FR-007: if `raw` declares `seal: closed` and `value` is a mapping, one `ViolationSite` per present child not named by `raw`'s own `keys` (this layer's/type's own declaration alone — see this section's module doc for why no cross-layer accumulation is needed or wanted). A `seal: open` or absent `seal` contributes nothing. A malformed `seal` value is `src/validate/vocabulary.ts`'s job (`malformed-demand-value`), not checked again here. */
-function sealClosedSites(raw: RawDemand, value: Node): readonly ViolationSite[] {
-  const sealNode = raw.get("seal");
+/** FR-007: if `sealing` declares `seal: closed` and `value` is a mapping, one `ViolationSite` per present child no counted `keys` declares. A `seal: open` or absent `seal` contributes nothing. A malformed `seal` value is `src/validate/vocabulary.ts`'s job (`malformed-demand-value`), not checked again here. */
+function sealClosedSites(sealing: PlacedDemand, value: Node, mergedPointer: string, declared: DeclaredKeys): readonly ViolationSite[] {
+  const sealNode = sealing.raw.get("seal");
   if (sealNode === undefined || sealNode.type !== "scalar" || sealNode.kind !== "string" || sealNode.value !== "closed") {
     return [];
   }
   if (value.type !== "mapping") {
     return [];
   }
-  const keysNode = raw.get("keys");
-  const declared = keysNode !== undefined && keysNode.type === "mapping" ? new Set(readNestedKeysMapping(keysNode).keys()) : new Set<string>();
-  const sites: ViolationSite[] = [];
-  for (const [childName, childNode] of value.entries) {
-    if (declared.has(childName)) {
-      continue;
-    }
-    sites.push({ pointerSuffix: [childName], node: childNode, reason: { kind: "seal-violated", childKey: childName } });
+  const keysNode = sealing.raw.get("keys");
+  const own: ReadonlyMap<string, RawDemand> = keysNode === undefined ? new Map() : readNestedKeysMapping(keysNode);
+  const unnamed = [...value.entries].filter(([childName]) => !own.has(childName));
+  if (unnamed.length === 0) {
+    return [];
   }
-  return sites;
+  const isDeclared = declared.at(mergedPointer, sealing);
+  return unnamed.filter(([childName]) => !isDeclared(childName)).map(([childName, childNode]) => ({ pointerSuffix: [childName], node: childNode, reason: { kind: "seal-violated", childKey: childName } }));
 }
 
 /**
@@ -972,9 +960,21 @@ function malformedTopLevelSealDiagnostics(layers: readonly Layer[]): Diagnostic[
 
 function topLevelSealDiagnostics(configuration: MergedConfiguration): Diagnostic[] {
   const diagnostics: Diagnostic[] = malformedTopLevelSealDiagnostics(configuration.layers);
+  // Layers run root to leaf, so at each one this holds what it and every
+  // layer above it declare, and nothing from below. `provide` counts here
+  // and only here: §9 gives it to a top-level key alone.
+  const declared = new Set<string>();
   for (const layer of configuration.layers) {
     if (layer.role !== "schema" || layer.tree.type !== "mapping") {
       continue;
+    }
+    for (const name of readDemandVocabulary(layer.tree).keys()) {
+      declared.add(name);
+    }
+    for (const [name, { provide }] of readKeysVocabulary(layer.tree)) {
+      if (provide !== undefined) {
+        declared.add(name);
+      }
     }
     const sealNode = layer.tree.entries.get("seal");
     if (sealNode === undefined) {
@@ -986,7 +986,6 @@ function topLevelSealDiagnostics(configuration: MergedConfiguration): Diagnostic
     if (sealNode.value !== "closed" || configuration.tree.type !== "mapping") {
       continue;
     }
-    const declared = new Set(readDemandVocabulary(layer.tree).keys());
     for (const [childName, childNode] of configuration.tree.entries) {
       if (declared.has(childName)) {
         continue;
@@ -996,7 +995,7 @@ function topLevelSealDiagnostics(configuration: MergedConfiguration): Diagnostic
         createDiagnostic({
           level: "error",
           code: "seal-violation",
-          message: `top-level key '${childName}' is not declared by this schema's own 'keys:' vocabulary, and the document's top level is sealed 'seal: closed' (SPEC.md §6.3, §9, v0.7 FR-007)`,
+          message: `top-level key '${childName}' is not declared in 'keys:' by '${layer.identity.location}' or any schema above it, and that schema seals the document's top level 'seal: closed' (SPEC.md §6.3, §9, v0.7 FR-007)`,
           primary: childNode.span,
           pointer: pointerFromPath([childName]),
           pedigreePosition: valueLayer.rank,
@@ -1117,8 +1116,8 @@ function finalDiagnostics(configuration: MergedConfiguration): Diagnostic[] {
 function directiveDiagnostics(configuration: MergedConfiguration, allDecls: readonly TypeDeclaration[], memo: NamedTypeMemo | undefined, dedupe: boolean): Diagnostic[] {
   const diagnostics: Diagnostic[] = [];
   const subject = configuration.layers.find((layer) => layer.role === "config");
-  for (const layer of configuration.layers) {
-    const { declarations, problems } = readDirectives(layer);
+  const sections = configuration.layers.map((layer) => ({ layer, ...readDirectives(layer) }));
+  for (const { layer, declarations, problems } of sections) {
     extend(diagnostics, problems);
     if (subject === undefined) {
       continue;
@@ -1134,7 +1133,9 @@ function directiveDiagnostics(configuration: MergedConfiguration, allDecls: read
         diagnostics.push(problem.diagnostic);
       }
       const value = reservedKeyValue(subject, declaration.name);
-      const violations = checkDemand(raw, value, pointerPath, "", { configuration, usageLayer: layer, allDecls, depth: 0, typeHops: 0, memo, dedupe });
+      const roots = sections.flatMap((section) => section.declarations.flatMap((other) => (other.name === declaration.name && other.demand !== undefined ? [{ raw: other.demand, rank: section.layer.rank }] : [])));
+      const declared = new DeclaredKeys(value, roots, allDecls);
+      const violations = checkDemand(raw, value, pointerPath, "", { configuration, usageLayer: layer, placedBy: layer.rank, optional: false, declared, allDecls, depth: 0, typeHops: 0, memo, dedupe });
       for (const violation of violations) {
         diagnostics.push(renderViolation(violation, { omitMergedPointer: true }));
       }
@@ -1210,9 +1211,14 @@ export function checkConfiguration(configuration: MergedConfiguration, options: 
   extend(vocabularyDiagnostics, cycleDiagnostics(allDecls));
   extend(vocabularyDiagnostics, typeUsageProblems(configuration.layers, allDecls, knownDeclaredNames));
 
+  const roots = configuration.layers.flatMap((layer) => {
+    const keysNode = layer.role === "schema" && layer.tree.type === "mapping" ? layer.tree.entries.get("keys") : undefined;
+    return keysNode === undefined ? [] : [{ raw: new Map([["keys", keysNode]]), rank: layer.rank }];
+  });
+  const declared = new DeclaredKeys(configuration.tree, roots, allDecls);
   const violations: Violation[] = [];
   for (const layer of configuration.layers) {
-    extend(violations, violationsForLayer(configuration, layer, allDecls, memo, dedupe));
+    extend(violations, violationsForLayer(configuration, layer, declared, allDecls, memo, dedupe));
   }
   // The same identity once more over the whole set. Not what bounds the
   // memory — `checkNamedType` already did that, as results accumulated —

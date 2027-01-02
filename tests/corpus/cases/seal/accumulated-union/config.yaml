@@ -1,0 +1,4 @@
+$schema: ./house.yaml
+shape:
+  label: Dot
+  radius: 2

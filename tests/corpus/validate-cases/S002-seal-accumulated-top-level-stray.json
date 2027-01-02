@@ -1,0 +1,19 @@
+{
+  "name": "S002: and still refuses, once, the key neither of them declared (v0.7 FR-009a)",
+  "cites": "v0.7 FR-009a",
+  "fixtureDir": "seal/accumulated-top-level-stray",
+  "entry": "config.yaml",
+  "sandboxRoot": ".",
+  "expect": {
+    "ok": false,
+    "diagnostics": [
+      {
+        "code": "seal-violation",
+        "document": "config.yaml",
+        "line": 4,
+        "column": 8,
+        "pointer": "/extra"
+      }
+    ]
+  }
+}

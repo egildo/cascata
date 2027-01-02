@@ -1,0 +1,10 @@
+keys:
+  environments:
+    demand:
+      type: mapping
+      values:
+        type: mapping
+        keys:
+          url:
+            demand:
+              type: string

@@ -8,18 +8,13 @@
  * correction (see the milestone report for the full reasoning: `seal`
  * constrains shape and composes by intersection, exactly like
  * `required`/`type`, so it needs to nest and to work inside a named
- * type, neither of which a per-key keyword can do). Its enforcement is
- * **entirely local, per schema layer, per position** — no whole-stack
- * pre-resolution, and no dedicated "weakening" diagnostic: whole-chain
- * validation's own redundancy (SPEC.md §5.4) makes a descendant's
- * attempt to reopen an ancestor's `closed` struct inert by construction,
- * the identical "a widening needs no refusal" precedent SPEC.md §15
- * already established for named-type narrowing. A descendant that wants
- * `seal: closed` to actually admit different children than an ancestor's
- * own closed declaration must **fully restate** that position's demand
- * (type, keys, and seal together) — redeclaring a demand is whole-layer
- * replacement, not an incremental patch, matching how named types
- * already redeclare (`src/validate/types.ts`).
+ * type, neither of which a per-key keyword can do). There is no
+ * dedicated "weakening" diagnostic: whole-chain validation's own
+ * redundancy (SPEC.md §5.4) makes a descendant's attempt to reopen an
+ * ancestor's `closed` struct inert by construction, the identical "a
+ * widening needs no refusal" precedent SPEC.md §15 already established
+ * for named-type narrowing. What a seal counts across layers is
+ * `seal-accumulated.test.ts`'s subject.
  */
 import { describe, expect, it } from "vitest";
 import { join } from "node:path";
@@ -97,7 +92,7 @@ describe("v0.7 — a schema's own top-level seal governs the config's own top le
 });
 
 describe("v0.7 FR-009 — closed -> open is inert (whole-chain validation's own redundancy, not a dedicated refusal)", () => {
-  it("tighten-open-to-closed: ancestor open, descendant fully restates closed -- legal, takes effect", async () => {
+  it("tighten-open-to-closed: ancestor open, descendant restates closed -- legal, takes effect", async () => {
     const result = await runPipeline("tighten-open-to-closed");
     expect(result.ok).toBe(false);
     if (result.ok) return;

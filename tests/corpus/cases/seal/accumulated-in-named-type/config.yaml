@@ -1,0 +1,4 @@
+$schema: ./house.yaml
+item:
+  name: Landing
+  kind: page

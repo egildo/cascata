@@ -132,6 +132,10 @@ const INEXPRESSIBLE: ReadonlyMap<string, string> = new Map([
   ["T049", "The same `accept`/`url`/`path` limit: `accept: [url]` and `accept: [url, path]` have one emission between them."],
   ["T051", "The same `accept`/`url`/`path` limit, from the widening side."],
   [
+    "S011",
+    "A union of closed types: TypeScript checks an object literal's excess properties against the union as a whole, so `{ radius, side }` passes `{ radius } | { side }` though it is neither. The emitted type says what the schema says; the compiler does not hold a union to it.",
+  ],
+  [
     "T037",
     "`required` refuses an explicit `null` (§4.2's three-way distinction), but the key demands no `type`, so its emitted type is `unknown` — and `null` inhabits `unknown`. A NEW finding: the limit is not `url`/`path`, it is that `required`'s null refusal has no type to attach to when nothing else is demanded.",
   ],
@@ -229,30 +233,30 @@ describe("contract §1 rows 1–6 / SC-005 — every corpus case, through the co
     return judgements;
   }
 
-  it("finds the whole corpus — 111 descriptors, the number a runner that silently skipped would miss", () => {
-    expect(cases).toHaveLength(111);
+  it("finds the whole corpus — 123 descriptors, the number a runner that silently skipped would miss", () => {
+    expect(cases).toHaveLength(123);
   });
 
-  it("row 4 — every `ok: true` case inhabits its generated type, and there are 42 of them", async () => {
+  it("row 4 — every `ok: true` case inhabits its generated type, and there are 50 of them", async () => {
     const judged = await judgeAll();
     const positives = judged.filter((entry) => entry.verdict === "positive");
-    expect(positives).toHaveLength(42);
+    expect(positives).toHaveLength(50);
     const failures = positives.filter((entry) => (entry.problems ?? []).length > 0);
     expect(failures.map((entry) => `${entry.name}: ${renderProblems(entry.problems ?? [])}`), "a configuration validation ACCEPTS must inhabit the type generated from its schema chain — SPEC.md §18's soundness law").toEqual([]);
   }, 300_000);
 
-  it("row 5 — every case refused SOLELY for a type-shaped reason fails to typecheck, and there are 26 of them", async () => {
+  it("row 5 — every case refused SOLELY for a type-shaped reason fails to typecheck, and there are 30 of them", async () => {
     const judged = await judgeAll();
     const negatives = judged.filter((entry) => entry.verdict === "negative");
-    expect(negatives).toHaveLength(26);
+    expect(negatives).toHaveLength(30);
     const accepted = negatives.filter((entry) => (entry.problems ?? []).length === 0).map((entry) => entry.name);
     const expected = negatives.filter((entry) => nameOfLimit(entry.name) !== undefined).map((entry) => entry.name);
     // **The set that typechecks is pinned exactly, not merely bounded.** An
-    // eighth case starting to pass would be a soundness regression and turns
-    // this red; one of these seven starting to fail would mean the limit was
+    // further case starting to pass would be a soundness regression and turns
+    // this red; one of these starting to fail would mean the limit was
     // closed and turns it red too. Neither is silently absorbed.
     expect(accepted.sort(), "the type-shaped refusals a TypeScript type cannot express — see INEXPRESSIBLE below").toEqual(expected.sort());
-    expect(negatives.length - accepted.length).toBe(16);
+    expect(negatives.length - accepted.length).toBe(19);
   }, 300_000);
 
   it("row 5, the other half — every inexpressible case is one of three named families, and every family cites its own limit", async () => {
@@ -280,8 +284,8 @@ describe("contract §1 rows 1–6 / SC-005 — every corpus case, through the co
     }
     // Every descriptor lands in exactly one bucket, so nothing can be lost
     // between them — the property a "skip" would quietly break.
-    expect(judged).toHaveLength(111);
-    expect(judged.filter((entry) => entry.verdict === "positive").length + judged.filter((entry) => entry.verdict === "negative").length + listed.length).toBe(111);
+    expect(judged).toHaveLength(123);
+    expect(judged.filter((entry) => entry.verdict === "positive").length + judged.filter((entry) => entry.verdict === "negative").length + listed.length).toBe(123);
   }, 300_000);
 
   it("row 6 — and the corpus contains NO mixed refusal at HEAD: every refusal is wholly type-shaped or not at all", () => {

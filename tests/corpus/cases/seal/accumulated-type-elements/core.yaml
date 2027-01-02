@@ -1,0 +1,12 @@
+types:
+  entry:
+    demand:
+      type: mapping
+      keys:
+        name:
+          demand:
+            type: string
+keys:
+  list:
+    demand:
+      type: entry[]

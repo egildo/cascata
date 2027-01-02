@@ -1,0 +1,10 @@
+{
+  "name": "S003: a top-level key declared only by provide is declared, in the closing layer and above it (v0.7 FR-007)",
+  "cites": "v0.7 FR-007",
+  "fixtureDir": "seal/accumulated-provide-only",
+  "entry": "config.yaml",
+  "sandboxRoot": ".",
+  "expect": {
+    "ok": true
+  }
+}

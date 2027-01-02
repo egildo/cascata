@@ -165,7 +165,7 @@ function describeReason(reason: ViolationReason): string {
     case "depth-limit-exceeded":
       return `nested demand exceeds the ${reason.maxDepth}-level limit (v0.5 FR-025)`;
     case "seal-violated":
-      return `key '${reason.childKey}' is not declared by this demand's own 'keys' vocabulary, and this position is sealed 'seal: closed' — a closed struct refuses any key the declared vocabulary does not name (SPEC.md §6.3, v0.7 FR-007)`;
+      return `key '${reason.childKey}' is not declared by the 'keys' vocabulary of the layer that seals this position 'seal: closed', nor of any layer above it (SPEC.md §6.3, v0.7 FR-007)`;
   }
 }
 
