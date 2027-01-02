@@ -172,6 +172,18 @@ const REFUSED: readonly { readonly fixture: string; readonly pipeline: "ACCEPT" 
     why: "Verdicts agree. Hand-written: `delegate-value-unimplemented`, which tells the author §8.4's future doors exist. The meta-schema: `enum-violated` against [allow].",
   },
   {
+    fixture: "validate-types/malformed-rule-in-a-type/schema.yaml",
+    pipeline: "REFUSE",
+    metaCodes: ["type-mismatch"],
+    why: "Verdicts agree, and until 2027-01-02 they did not: `min: ten` inside a type's own demand was dropped by the pipeline and refused by the meta-schema, which has one shape for a demand wherever it stands. Hand-written: `malformed-demand-value`.",
+  },
+  {
+    fixture: "validate-types/unknown-rule-in-a-type/schema.yaml",
+    pipeline: "REFUSE",
+    metaCodes: ["seal-violation"],
+    why: "Verdicts agree, the misspelled twin of validate-types/malformed-rule-in-a-type: `mim: 3`. Hand-written: `unknown-demand-keyword`. The meta-schema: `seal-violation` from `demand`'s own `seal: closed`.",
+  },
+  {
     fixture: "validate-types/non-mapping-section/schema.yaml",
     pipeline: "REFUSE",
     metaCodes: ["type-mismatch"],

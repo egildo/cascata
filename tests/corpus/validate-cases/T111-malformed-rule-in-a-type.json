@@ -1,0 +1,20 @@
+{
+  "name": "T111: a rule inside a type's own demand whose value is of the wrong kind is refused where it is written, as one under keys is",
+  "cites": "v0.4 FR-007",
+  "fixtureDir": "validate-types/malformed-rule-in-a-type",
+  "entry": "config.yaml",
+  "sandboxRoot": ".",
+  "expect": {
+    "ok": false,
+    "diagnostics": [
+      {
+        "code": "malformed-demand-value",
+        "document": "schema.yaml",
+        "line": 5,
+        "column": 12,
+        "demand": { "pointer": "/types/size/demand/min", "document": "schema.yaml", "line": 5, "column": 12 },
+        "pedigreePosition": 0
+      }
+    ]
+  }
+}

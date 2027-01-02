@@ -6,6 +6,10 @@
  * **nearest declaration at or above the layer that writes it**: so a cycle a lower schema closed was not seen. And the
  * names and the `accept` a type's own definition writes were never checked at all, only those under `keys:`.
  *
+ * A third, found while mending those: the *words* of a type's own demand were not checked either, so a misspelled rule was
+ * dropped without a word, where SPEC.md §9's list is closed (v0.4 FR-005, FR-007, FR-009) and the same line under `keys:`, and
+ * the meta-schema, refuse it.
+ *
  * Each refusal is asked of `load()`, `validate()` and `generateTypes()`: one schema, one answer.
  */
 import { describe, expect, it } from "vitest";
@@ -148,5 +152,49 @@ describe("an `accept` written inside a type may only select (SPEC.md §5.2; v0.5
     await sound([`${root}${key("T")}`], "k: hello\n", "ok");
     await sound([`${root}${key("T")}`], "k: 1\n", "refused", "type-mismatch /types/R/accept @0");
     await refused([root, `types: { R: { accept: [int] }, T: { demand: { type: R, accept: [string] } } }\n${key("T")}`], "k: hello\n", "type-accept-widened /types/T/demand/accept @1");
+  });
+});
+
+describe("the rules inside a type are checked as those under `keys:` are (SPEC.md §9: the list is closed)", () => {
+  const faults: readonly (readonly [fault: string, demand: string, value: string, code: string, where: string])[] = [
+    ["a misspelled rule", "{ type: int, mim: 3 }", "1", "unknown-demand-keyword", "/mim"],
+    ["a rule that belongs to a key", "{ type: int, provide: 3 }", "1", "unknown-demand-keyword", "/provide"],
+    ["a value of the wrong kind", "{ type: int, min: ten }", "1", "malformed-demand-value", "/min"],
+    ["a pattern that does not compile", "{ type: string, pattern: '(' }", "hello", "malformed-demand-value", "/pattern"],
+    ["a type expression that does not parse", "{ type: 'int |' }", "1", "malformed-type-expression", "/type"],
+    ["a misspelled rule under `keys`", "{ type: mapping, keys: { c: { demand: { type: int, mim: 3 } } } }", "{ c: 1 }", "unknown-demand-keyword", "/keys/c/demand/mim"],
+    ["a misspelled `demand` under `keys`", "{ type: mapping, keys: { c: { demnd: { type: int } } } }", "{ c: 1 }", "unknown-key-vocabulary-keyword", "/keys/c/demnd"],
+    ["a misspelled rule under `items`", "{ type: sequence, items: { type: int, mim: 3 } }", "[1]", "unknown-demand-keyword", "/items/mim"],
+    ["a misspelled rule under `values`", "{ type: mapping, values: { type: int, mim: 3 } }", "{ c: 1 }", "unknown-demand-keyword", "/values/mim"],
+  ];
+
+  it.each(faults)("%s", async (_, demand, value, code, where) => {
+    await refused([`types: { T: { demand: ${demand} } }\n${key("T")}`], `k: ${value}\n`, `${code} /types/T/demand${where} @0`);
+    // The same line where it has always been refused: one rule, one answer.
+    await refused([`keys: { k: { demand: ${demand} } }\n`], `k: ${value}\n`, `${code} /keys/k/demand${where} @0`);
+  });
+
+  it("though no key uses the type, and though a schema below declares it again", async () => {
+    const wrong = "types: { T: { demand: { type: int, mim: 3 } } }\n";
+    await refused([wrong], "k: 1\n", "unknown-demand-keyword /types/T/demand/mim @0");
+    await refused([wrong, `types: { T: { demand: { type: int } } }\n${key("T")}`], "k: 1\n", "unknown-demand-keyword /types/T/demand/mim @0");
+  });
+
+  it("at the schema that wrote it", async () => {
+    await refused(["types: { T: { demand: { type: int } } }\n", `types: { T: { demand: { type: int, mim: 3 } } }\n${key("T")}`], "k: 1\n", "unknown-demand-keyword /types/T/demand/mim @1");
+  });
+
+  it("every one of them, once each", async () => {
+    await refused([`types: { T: { demand: { type: int, mim: 3, max: ten } }, U: { demand: { type: int, mim: 3 } } }\n${key("T")}`], "k: 1\n", "unknown-demand-keyword /types/T/demand/mim @0", "malformed-demand-value /types/T/demand/max @0", "unknown-demand-keyword /types/U/demand/mim @0");
+  });
+
+  it("a type that uses every rule as it is meant is sound, and its rules hold", async () => {
+    const schema = "types: { T: { demand: { type: mapping, required: true, seal: closed, keys: { n: { demand: { type: int, min: 1, max: 9, enum: [1, 5] } }, s: { demand: { type: string, minLength: 2, maxLength: 4, pattern: '^a' } }, l: { demand: { type: sequence, items: { type: int } } }, m: { demand: { type: mapping, values: { type: int } } } } } } }\n";
+    await sound([`${schema}${key("T")}`], "k: { n: 5, s: abc, l: [1], m: { x: 1 } }\n", "ok");
+    await sound([`${schema}${key("T")}`], "k: { n: 5, s: xbc }\n", "refused", "pattern-mismatch /types/T/demand/keys/s/demand/pattern @0");
+  });
+
+  it("a configuration's own `types:` is data, and is not read (v0.5 FR-004)", async () => {
+    await sound(["keys: { k: { demand: { type: int } } }\n"], "k: 1\ntypes: { T: { demand: { type: int, mim: 3 } } }\n", "ok");
   });
 });

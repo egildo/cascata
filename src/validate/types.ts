@@ -36,10 +36,10 @@
 
 import { createDiagnostic, type Diagnostic } from "../diagnostics/diagnostic.js";
 import type { Node } from "../model/node.js";
-import { pointerFromPath } from "../model/pointer.js";
+import { pointerFromPath, resolvePointer } from "../model/pointer.js";
 import type { Layer, MergedConfiguration } from "../merge/provenance.js";
 import { BUILTIN_TYPE_NAMES, parseTypeExpression, type BuiltinTypeName } from "./typeexpr.js";
-import { localNameOf, MAX_DEMAND_DEPTH, type RawDemand } from "./vocabulary.js";
+import { localNameOf, MAX_DEMAND_DEPTH, recursiveVocabularyProblems, type RawDemand } from "./vocabulary.js";
 import { extend } from "../extend.js";
 
 const BUILTIN_TYPE_NAME_SET: ReadonlySet<string> = new Set(BUILTIN_TYPE_NAMES);
@@ -92,7 +92,7 @@ export interface TypeVocabularyProblem {
 /** A type entry's own closed vocabulary (FR-002): exactly `demand` and `accept`. */
 const TYPE_ENTRY_KEYWORDS: ReadonlySet<string> = new Set(["demand", "accept"]);
 
-function refuse(code: "unknown-type-entry-keyword" | "malformed-demand-value", message: string, primary: Node["span"], pointer: string, layerRank: number): TypeVocabularyProblem {
+function refuse(code: "unknown-type-entry-keyword" | "malformed-demand-value" | "unknown-type-name", message: string, primary: Node["span"], pointer: string, layerRank: number): TypeVocabularyProblem {
   return {
     diagnostic: createDiagnostic({ level: "error",
       code,
@@ -181,15 +181,37 @@ export function allDeclarations(configuration: MergedConfiguration): readonly Ty
 /**
  * Every closed-vocabulary/shape problem found reading every layer's own `types:` section. Exported since v0.5
  * and called from nowhere until v1.12.1 (SPEC.md §15), so these refusals were catalogued and never raised.
+ *
+ * Since 2027-01-02 each type's own demand is read by the pass a key's is (`recursiveVocabularyProblems`), and the names
+ * in its own `accept` with it. Until then a misspelled rule inside a type was dropped without a word.
+ * `knownDeclaredNames` is every type name declared anywhere in the pedigree; whether a declared name can be *reached* is
+ * `check.ts`'s question.
  */
-export function typeVocabularyProblems(layers: readonly Layer[]): readonly Diagnostic[] {
+export function typeVocabularyProblems(layers: readonly Layer[], knownDeclaredNames: ReadonlySet<string>): readonly Diagnostic[] {
   const problems: Diagnostic[] = [];
   for (const layer of layers) {
-    for (const problem of readTypeDeclarations(layer).problems) {
+    const read = readTypeDeclarations(layer);
+    for (const problem of read.problems) {
       problems.push(problem.diagnostic);
+    }
+    for (const decl of read.declarations) {
+      for (const problem of recursiveVocabularyProblems(decl.demand, decl.layerRank, ["types", decl.name, "demand"], 0, knownDeclaredNames)) {
+        problems.push(problem.diagnostic);
+      }
+      for (const item of acceptEntries(decl)) {
+        if (!BUILTIN_TYPE_NAME_SET.has(item.value) && !knownDeclaredNames.has(localNameOf(item.value))) {
+          problems.push(refuse("unknown-type-name", `type '${decl.name}' accepts '${item.value}', which is neither a built-in type nor one any schema here declares (SPEC.md §7)`, item.span, `${decl.pointer}/accept`, decl.layerRank).diagnostic);
+        }
+      }
     }
   }
   return problems;
+}
+
+/** The entries of a type's own `accept`, each where it is written; none where it has none, or a malformed one, which `readTypeDeclarations` refuses. */
+export function acceptEntries(decl: TypeDeclaration): readonly { readonly value: string; readonly span: Node["span"] }[] {
+  const acceptNode = decl.accept === undefined ? undefined : resolvePointer(decl.layer.tree, `${decl.pointer}/accept`);
+  return acceptNode?.type === "sequence" ? acceptNode.items.flatMap((item) => (item.type === "scalar" && item.kind === "string" ? [{ value: item.value, span: item.span }] : [])) : [];
 }
 
 /**

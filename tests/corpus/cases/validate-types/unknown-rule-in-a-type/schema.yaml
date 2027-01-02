@@ -1,0 +1,9 @@
+types:
+  size:
+    demand:
+      type: int
+      mim: 3
+keys:
+  width:
+    demand:
+      type: size
