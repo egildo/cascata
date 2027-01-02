@@ -94,7 +94,7 @@ const DEMAND_KEYWORD_SET: ReadonlySet<string> = new Set(DEMAND_KEYWORDS);
  */
 const UNIMPLEMENTED_DEMAND_KEYWORDS: ReadonlySet<string> = new Set<string>([]);
 
-/** Nesting bound for `keys`/`items` recursion (v0.5 FR-025, research.md D4) — reused from v0.1's `maxDepth` default, the identical hazard (adversarially deep nesting exhausting the stack), not a new constant. */
+/** Nesting bound for `keys`/`items` recursion (v0.5 FR-025, research.md D4) — reused from v0.1's `maxDepth` default, the identical hazard (adversarially deep nesting exhausting the stack), not a new constant. Since 2027-01-02 also the most links a chain of named types may have (SPEC.md §7). */
 export const MAX_DEMAND_DEPTH = 64;
 
 /**

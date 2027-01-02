@@ -39,7 +39,7 @@ import type { Node } from "../model/node.js";
 import { pointerFromPath } from "../model/pointer.js";
 import type { Layer, MergedConfiguration } from "../merge/provenance.js";
 import { BUILTIN_TYPE_NAMES, parseTypeExpression, type BuiltinTypeName } from "./typeexpr.js";
-import type { RawDemand } from "./vocabulary.js";
+import { localNameOf, MAX_DEMAND_DEPTH, type RawDemand } from "./vocabulary.js";
 import { extend } from "../extend.js";
 
 const BUILTIN_TYPE_NAME_SET: ReadonlySet<string> = new Set(BUILTIN_TYPE_NAMES);
@@ -322,6 +322,22 @@ export function resolveTypeName(name: string, usageLayerRank: number, declaratio
   );
 }
 
+/** Every name `decl` names through type expressions alone: the alternatives of its demand's `type`, then its own `accept`. What lies under `keys`, `items` or `values` is a level down, and no part of a cycle or of a chain (§7). */
+function referencedNames(decl: TypeDeclaration): readonly string[] {
+  const names: string[] = [];
+  const typeNode = decl.demand.get("type");
+  if (typeNode !== undefined && typeNode.type === "scalar" && typeNode.kind === "string") {
+    const parsed = parseTypeExpression(typeNode.value);
+    if (parsed.ok) {
+      extend(names, parsed.value.alternatives.map((alt) => alt.name));
+    }
+  }
+  if (decl.accept !== undefined) {
+    extend(names, decl.accept);
+  }
+  return names;
+}
+
 /**
  * v0.5 FR-009: refuse a cycle among type definitions rather than follow
  * it. **v0.7 part 2 (`SPEC.md` §7, amended; §15) makes what this walk
@@ -354,6 +370,9 @@ export function resolveTypeName(name: string, usageLayerRank: number, declaratio
  * place. Termination is enforced independently, and belt-and-suspenders,
  * by `check.ts`'s `WalkContext.typeHops` — this function is the
  * diagnostic an author sees, not the thing that stops the recursion.
+ *
+ * The walk keeps its own path and does not recurse: a chain is as long as
+ * its document allows, and §16 lets no document throw.
  */
 export function cycleDiagnostics(declarations: readonly TypeDeclaration[]): readonly Diagnostic[] {
   const byName = new Map<string, TypeDeclaration>();
@@ -363,82 +382,175 @@ export function cycleDiagnostics(declarations: readonly TypeDeclaration[]): read
     }
   }
 
-  function referencedNames(decl: TypeDeclaration): readonly string[] {
-    const names: string[] = [];
-    const typeNode = decl.demand.get("type");
-    if (typeNode !== undefined && typeNode.type === "scalar" && typeNode.kind === "string") {
-      const parsed = parseTypeExpression(typeNode.value);
-      if (parsed.ok) {
-        extend(names, parsed.value.alternatives.map((alt) => alt.name));
-      }
-    }
-    if (decl.accept !== undefined) {
-      extend(names, decl.accept);
-    }
-    return names;
-  }
-
   const diagnostics: Diagnostic[] = [];
   const globallyCleared = new Set<string>();
+  /** Declarations already followed to every end without meeting a cycle, so never followed again. */
+  const acyclic = new Set<TypeDeclaration>();
+  /**
+   * Every name in a reported cycle or on the way to one. A type that leads to a cycle reports it again, which is a help
+   * from close by; from thousands of types away it is the same path written out thousands of times, more than memory
+   * holds. So no cycle is reported again from more than `MAX_DEMAND_DEPTH` links away.
+   */
+  const reported = new Set<string>();
 
   for (const start of declarations) {
     if (globallyCleared.has(start.name)) {
       continue;
     }
-    const stack: string[] = [];
-    const onStack = new Set<string>();
-    let cycleFound = false;
-
-    function visit(current: TypeDeclaration): void {
-      if (cycleFound) {
-        return;
+    const path = [{ decl: start, names: referencedNames(start), at: 0 }];
+    const onPath = new Set([start.name]);
+    for (let top = path[0]; top !== undefined; top = path[path.length - 1]) {
+      const name = top.names[top.at];
+      top.at += 1;
+      if (name === undefined) {
+        path.pop();
+        onPath.delete(top.decl.name);
+        globallyCleared.add(top.decl.name);
+        acyclic.add(top.decl);
+        continue;
       }
-      if (onStack.has(current.name)) {
-        diagnostics.push(
-          createDiagnostic({ level: "error",
-            code: "unresolvable-type-cycle",
-            message: `type '${current.name}' is reachable from itself through: ${[...stack, current.name].join(" -> ")} (SPEC.md §7, v0.5 FR-009)`,
-            primary: current.span,
-            demand: { pointer: current.pointer, span: current.span },
-            pedigreePosition: current.layerRank,
-          }),
-        );
-        cycleFound = true;
-        // Mark every name actually *in* the cycle (from where it closes
-        // back to `current.name`, through to the top of the stack) as
-        // globally cleared — not just `current.name` — so a later `start`
-        // elsewhere in `declarations` does not re-discover and re-report
-        // the identical cycle from a different entry point. Without this,
-        // a two-node cycle a->b->a is reported twice: once starting from
-        // `a` ("a -> b -> a") and once from `b` ("b -> a -> b") — the same
-        // cycle, not two independent ones (v0.5 FR-031's collect-all is
-        // about independent failures, not restatements of one).
-        const cycleStart = stack.indexOf(current.name);
-        for (const name of stack.slice(cycleStart)) {
-          globallyCleared.add(name);
-        }
-        return;
+      const next = byName.get(name);
+      if (next === undefined || acyclic.has(next)) {
+        continue;
       }
-      stack.push(current.name);
-      onStack.add(current.name);
-      for (const refName of referencedNames(current)) {
-        const next = byName.get(refName);
-        if (next !== undefined) {
-          visit(next);
-          if (cycleFound) {
-            break;
-          }
-        }
+      const closes = onPath.has(name);
+      if (!closes && !(path.length > MAX_DEMAND_DEPTH && reported.has(name))) {
+        path.push({ decl: next, names: referencedNames(next), at: 0 });
+        onPath.add(name);
+        continue;
       }
-      onStack.delete(current.name);
-      stack.pop();
-      if (!cycleFound) {
-        globallyCleared.add(current.name);
+      const names = path.map((step) => step.decl.name);
+      for (const leadsToCycle of names) {
+        reported.add(leadsToCycle);
       }
+      if (!closes) {
+        break;
+      }
+      diagnostics.push(
+        createDiagnostic({ level: "error",
+          code: "unresolvable-type-cycle",
+          message: `type '${name}' is reachable from itself through: ${[...names, name].join(" -> ")} (SPEC.md §7, v0.5 FR-009)`,
+          primary: next.span,
+          demand: { pointer: next.pointer, span: next.span },
+          pedigreePosition: next.layerRank,
+        }),
+      );
+      // Mark every name actually *in* the cycle (from where it closes
+      // back to `name`, through to the end of the path) as globally
+      // cleared — not just `name` — so a later `start` elsewhere in
+      // `declarations` does not re-discover and re-report the identical
+      // cycle from a different entry point. Without this, a two-node
+      // cycle a->b->a is reported twice: once starting from `a`
+      // ("a -> b -> a") and once from `b` ("b -> a -> b") — the same
+      // cycle, not two independent ones (v0.5 FR-031's collect-all is
+      // about independent failures, not restatements of one).
+      for (const inCycle of names.slice(names.indexOf(name))) {
+        globallyCleared.add(inCycle);
+      }
+      break;
     }
-
-    visit(start);
   }
 
+  return diagnostics;
+}
+
+/** One declaration in `chainLimitDiagnostics`'s walk, and what is known of the chain below it. */
+interface ChainStep {
+  readonly decl: TypeDeclaration;
+  readonly named: readonly TypeDeclaration[];
+  at: number;
+  done: boolean;
+  /** It leads into a cycle, so it has no length: the cycle is `cycleDiagnostics`'s to refuse. */
+  cyclic: boolean;
+  /** The links of the longest chain below it, and the first type of that chain. */
+  links: number;
+  next: ChainStep | undefined;
+}
+
+/**
+ * SPEC.md §7 (the owner's ruling of 2027-01-02): refuse a chain of more
+ * than `MAX_DEMAND_DEPTH` links between named types, a **link** being one
+ * type naming another through type expressions alone. `check.ts`'s
+ * `WalkContext.typeHops` stops at the same number and says nothing when it
+ * does, so a chain this let through would leave a value unchecked.
+ *
+ * Names resolve as they do there: the nearest declaration at or above the
+ * layer that wrote the name, qualified names included. `cycleDiagnostics`
+ * looks each name up once for the whole pedigree, which is why the two are
+ * separate walks.
+ *
+ * One chain is one diagnostic, however long it is: at the declaration
+ * whose chain is exactly one link too long. Every type that leads to that
+ * one is past the limit too, and for the same reason.
+ */
+export function chainLimitDiagnostics(declarations: readonly TypeDeclaration[]): readonly Diagnostic[] {
+  const byLocalName = new Map<string, TypeDeclaration[]>();
+  for (const decl of declarations) {
+    const sameName = byLocalName.get(decl.name);
+    if (sameName === undefined) {
+      byLocalName.set(decl.name, [decl]);
+    } else {
+      sameName.push(decl);
+    }
+  }
+  const steps = new Map<TypeDeclaration, ChainStep>();
+  function begin(decl: TypeDeclaration): ChainStep {
+    const named = referencedNames(decl).flatMap((name) => {
+      const resolved = resolveTypeName(name, decl.layerRank, byLocalName.get(localNameOf(name)) ?? []);
+      return resolved === undefined || typeof resolved === "string" ? [] : [resolved];
+    });
+    const step: ChainStep = { decl, named, at: 0, done: false, cyclic: false, links: 0, next: undefined };
+    steps.set(decl, step);
+    return step;
+  }
+
+  const diagnostics: Diagnostic[] = [];
+  for (const start of declarations) {
+    if (steps.has(start)) {
+      continue;
+    }
+    const path = [begin(start)];
+    for (let top = path[0]; top !== undefined; top = path[path.length - 1]) {
+      const decl = top.named[top.at];
+      if (decl === undefined) {
+        top.done = true;
+        path.pop();
+        continue;
+      }
+      const below = steps.get(decl);
+      if (below === undefined) {
+        path.push(begin(decl)); // and come back to this same name once it is done
+        continue;
+      }
+      top.at += 1;
+      if (!below.done || below.cyclic) {
+        top.cyclic = true;
+      } else if (below.links + 1 > top.links) {
+        top.links = below.links + 1;
+        top.next = below;
+      }
+    }
+  }
+
+  for (const decl of declarations) {
+    const step = steps.get(decl);
+    if (step === undefined || step.links !== MAX_DEMAND_DEPTH + 1) {
+      continue;
+    }
+    let end = step;
+    while (end.next !== undefined) {
+      end = end.next;
+    }
+    diagnostics.push(
+      createDiagnostic({ level: "error",
+        code: "depth-limit-exceeded",
+        message: `the chain of named types from '${decl.name}' to '${end.decl.name}' is longer than the ${MAX_DEMAND_DEPTH}-link limit (SPEC.md §7)`,
+        primary: decl.span,
+        demand: { pointer: decl.pointer, span: decl.span },
+        related: [{ label: "the chain ends here", span: end.decl.span }],
+        pedigreePosition: decl.layerRank,
+      }),
+    );
+  }
   return diagnostics;
 }

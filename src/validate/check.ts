@@ -42,7 +42,7 @@ import { createDiagnostic, type Diagnostic } from "../diagnostics/diagnostic.js"
 import { readDemandVocabulary, readNestedKeysMapping, recursiveVocabularyProblems, vocabularyProblemsForLayer, localNameOf, MAX_DEMAND_DEPTH, type DemandKeyword, type RawDemand } from "./vocabulary.js";
 import { checkEnum, checkMax, checkMaxLength, checkMin, checkMinLength, checkPattern, requiredViolationCause, type ViolationSite } from "./constraints.js";
 import { dedupeViolations, renderViolation, type Demand, type Violation, type ViolationReason } from "./violation.js";
-import { allDeclarations, typeVocabularyProblems, builtinCollisionDiagnostics, collisionDiagnostics, cycleDiagnostics, declarationsOfLayers, qualifierCollisionDiagnostics, resolveTypeName, type TypeDeclaration } from "./types.js";
+import { allDeclarations, typeVocabularyProblems, builtinCollisionDiagnostics, collisionDiagnostics, chainLimitDiagnostics, cycleDiagnostics, declarationsOfLayers, qualifierCollisionDiagnostics, resolveTypeName, type TypeDeclaration } from "./types.js";
 import { parseTypeExpression, type Alternative, type TypeExpression } from "./typeexpr.js";
 import { readDirectives, reservedKeyValue } from "./directives.js";
 import type { KeyFinalState } from "../merge/final.js";
@@ -332,7 +332,7 @@ function checkNamedType(decl: TypeDeclaration, value: Node, usageAccept: readonl
  */
 function checkNamedTypeUncached(decl: TypeDeclaration, value: Node, usageAccept: readonly string[] | undefined, ctx: WalkContext, mergedPointer: string): Violation[] {
   if (ctx.typeHops > MAX_DEMAND_DEPTH) {
-    return [];
+    return []; // a chain this long is refused at the schema: `types.ts`'s `chainLimitDiagnostics`
   }
   const typeCtx: WalkContext = { ...ctx, usageLayer: decl.layer, typeHops: ctx.typeHops + 1 };
   const violations: Violation[] = [...checkDemand(decl.demand, value, ["types", decl.name, "demand"], mergedPointer, typeCtx)];
@@ -1176,6 +1176,7 @@ export function schemaVocabularyProblems(layers: readonly Layer[]): readonly Dia
   extend(diagnostics, builtinCollisionDiagnostics(allDecls));
   extend(diagnostics, qualifierCollisionDiagnostics(layers));
   extend(diagnostics, cycleDiagnostics(allDecls));
+  extend(diagnostics, chainLimitDiagnostics(allDecls));
   extend(diagnostics, typeUsageProblems(layers, allDecls, knownDeclaredNames));
   extend(diagnostics, malformedTopLevelSealDiagnostics(layers));
   return diagnostics;
@@ -1208,6 +1209,7 @@ export function checkConfiguration(configuration: MergedConfiguration, options: 
   extend(vocabularyDiagnostics, builtinCollisionDiagnostics(allDecls));
   extend(vocabularyDiagnostics, qualifierCollisionDiagnostics(configuration.layers));
   extend(vocabularyDiagnostics, cycleDiagnostics(allDecls));
+  extend(vocabularyDiagnostics, chainLimitDiagnostics(allDecls));
   extend(vocabularyDiagnostics, typeUsageProblems(configuration.layers, allDecls, knownDeclaredNames));
 
   const violations: Violation[] = [];
