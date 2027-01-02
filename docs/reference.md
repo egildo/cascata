@@ -764,8 +764,9 @@ keys:
   that writes it, so a schema that redeclares `size` as `{ demand: { type: size, min: 3 } }` has made a
   cycle. To narrow the `size` above, restate it (`{ type: int, min: 3 }`) or name it by its document
   (`{ type: core/size, min: 3 }`), where the two documents' qualifiers differ.
-- A type name or an `accept` written inside a type's own definition is checked as one written under
-  `keys:` is, whether or not a key uses the type.
+- What is written inside a type's own definition is checked as it is under `keys:`, with the same codes:
+  the rules and their values, the type names, and `accept`. It is checked whether or not a key uses the
+  type.
 - A chain of named types, each naming the next through `type` or `accept`, may have at most 64 links
   (65 types). A longer one is refused at the schema as `depth-limit-exceeded`, whether or not a key
   uses it. `keys`, `items` and `values` start the count again.
