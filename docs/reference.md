@@ -761,6 +761,9 @@ keys:
   absolutely, the identical posture §5.2 takes for every other row.
 - A cycle through `type`/`accept` references is refused as `unresolvable-type-cycle` (FR-009) rather
   than followed.
+- A chain of named types, each naming the next through `type` or `accept`, may have at most 64 links
+  (65 types). A longer one is refused at the schema as `depth-limit-exceeded`, whether or not a key
+  uses it. `keys`, `items` and `values` start the count again.
 
 ### v0.4/v0.5 diagnostic codes
 
@@ -774,7 +777,7 @@ violations (found checking the merged tree against a well-formed demand).
 | `malformed-demand-value` | A constraint value of the wrong shape (`min: "ten"`, `enum: 3`, `required: "yes"`, `keys`/`items` not a mapping, `accept` not a sequence of strings, or a `pattern` that does not compile as ECMA-262 regex) |
 | `malformed-type-expression` | A `type` value that does not parse under §9.1's grammar |
 | `unknown-type-name` | A `type` expression naming something outside the built-in set and every name reachable from this layer (globally unknown, *or* declared only by a descendant, *or* collided everywhere — v0.5 FR-008) |
-| `depth-limit-exceeded` | `keys`/`items` nesting past the 64-level bound (v0.5 FR-025) — reused from v0.1's identical parse-time hazard |
+| `depth-limit-exceeded` | `keys`/`items` nesting past the 64-level bound (v0.5 FR-025) — reused from v0.1's identical parse-time hazard; or a chain of more than 64 links between named types (`SPEC.md` §7), at the type whose chain is one link too long |
 | `type-mismatch` | A value (or, for `T[]`, one item) whose kind matches no alternative of a `type` demand |
 | `range-violated` | A number outside a `min`/`max` bound |
 | `length-violated` | A string whose code-point length is outside `minLength`/`maxLength` |
