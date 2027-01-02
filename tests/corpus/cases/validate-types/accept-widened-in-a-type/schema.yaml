@@ -1,0 +1,11 @@
+types:
+  size:
+    accept: [int]
+  label:
+    demand:
+      type: size
+      accept: [string]
+keys:
+  width:
+    demand:
+      type: label

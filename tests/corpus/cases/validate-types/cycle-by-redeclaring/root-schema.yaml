@@ -1,0 +1,4 @@
+types:
+  size:
+    demand:
+      type: int

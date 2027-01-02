@@ -1,0 +1,8 @@
+types:
+  label:
+    demand:
+      type: nowhere
+keys:
+  width:
+    demand:
+      type: label

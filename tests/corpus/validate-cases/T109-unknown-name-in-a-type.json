@@ -1,0 +1,20 @@
+{
+  "name": "T109: a type name written inside a type's own definition, and declared nowhere, is refused as one written under keys is",
+  "cites": "v0.5 FR-008",
+  "fixtureDir": "validate-types/unknown-name-in-a-type",
+  "entry": "config.yaml",
+  "sandboxRoot": ".",
+  "expect": {
+    "ok": false,
+    "diagnostics": [
+      {
+        "code": "unknown-type-name",
+        "document": "schema.yaml",
+        "line": 4,
+        "column": 13,
+        "demand": { "pointer": "/types/label/demand/type", "document": "schema.yaml", "line": 4, "column": 13 },
+        "pedigreePosition": 0
+      }
+    ]
+  }
+}

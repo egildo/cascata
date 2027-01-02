@@ -1,0 +1,10 @@
+$adopts: ./root-schema.yaml
+types:
+  size:
+    demand:
+      type: size
+      min: 3
+keys:
+  width:
+    demand:
+      type: size

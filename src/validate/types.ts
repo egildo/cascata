@@ -338,6 +338,41 @@ function referencedNames(decl: TypeDeclaration): readonly string[] {
   return names;
 }
 
+/** `resolveTypeName` over one set of declarations, for a pass that asks about every name in it: each answer reads the declarations of that name and not all of them, so the pass costs its own size. */
+export function typeResolver(declarations: readonly TypeDeclaration[]): (name: string, usageLayerRank: number) => ReturnType<typeof resolveTypeName> {
+  const byLocalName = new Map<string, TypeDeclaration[]>();
+  for (const decl of declarations) {
+    const sameName = byLocalName.get(decl.name);
+    if (sameName === undefined) {
+      byLocalName.set(decl.name, [decl]);
+    } else {
+      sameName.push(decl);
+    }
+  }
+  return (name, usageLayerRank) => resolveTypeName(name, usageLayerRank, byLocalName.get(localNameOf(name)) ?? []);
+}
+
+/**
+ * The declarations a type leads to: what `referencedNames` gives, each name resolved as `check.ts`'s walk resolves it, to
+ * the nearest declaration at or above the layer that wrote it (§7). Built-in and unresolvable names lead nowhere. Worked
+ * out once for each declaration, since a walk can come back to one many times.
+ */
+function referenceReader(declarations: readonly TypeDeclaration[]): (decl: TypeDeclaration) => readonly TypeDeclaration[] {
+  const resolveName = typeResolver(declarations);
+  const known = new Map<TypeDeclaration, readonly TypeDeclaration[]>();
+  return (decl) => {
+    let references = known.get(decl);
+    if (references === undefined) {
+      references = referencedNames(decl).flatMap((name) => {
+        const resolved = resolveName(name, decl.layerRank);
+        return resolved === undefined || typeof resolved === "string" ? [] : [resolved];
+      });
+      known.set(decl, references);
+    }
+    return references;
+  };
+}
+
 /**
  * v0.5 FR-009: refuse a cycle among type definitions rather than follow
  * it. **v0.7 part 2 (`SPEC.md` §7, amended; §15) makes what this walk
@@ -371,57 +406,59 @@ function referencedNames(decl: TypeDeclaration): readonly string[] {
  * by `check.ts`'s `WalkContext.typeHops` — this function is the
  * diagnostic an author sees, not the thing that stops the recursion.
  *
+ * **What it walks is declarations, not names** (2027-01-02): each name
+ * resolves to the nearest declaration at or above the layer that wrote it,
+ * qualified names included, as the value walk resolves it. Until then a
+ * name was looked up once for the whole pedigree, at its first
+ * declaration, so a cycle a lower schema closed by redeclaring a type was
+ * missed, and every value passed it. A name resolves upward only, so a
+ * cycle always lies within one layer.
+ *
  * The walk keeps its own path and does not recurse: a chain is as long as
  * its document allows, and §16 lets no document throw.
  */
 export function cycleDiagnostics(declarations: readonly TypeDeclaration[]): readonly Diagnostic[] {
-  const byName = new Map<string, TypeDeclaration>();
-  for (const decl of declarations) {
-    if (!byName.has(decl.name)) {
-      byName.set(decl.name, decl);
-    }
-  }
-
+  const referencesOf = referenceReader(declarations);
   const diagnostics: Diagnostic[] = [];
-  const globallyCleared = new Set<string>();
+  /** Declarations that need no walk of their own: in a cycle already reported, or known to lead to none. */
+  const cleared = new Set<TypeDeclaration>();
   /** Declarations already followed to every end without meeting a cycle, so never followed again. */
   const acyclic = new Set<TypeDeclaration>();
   /**
-   * Every name in a reported cycle or on the way to one. A type that leads to a cycle reports it again, which is a help
-   * from close by; from thousands of types away it is the same path written out thousands of times, more than memory
+   * Every declaration in a reported cycle or on the way to one. A type that leads to a cycle reports it again, which is a
+   * help from close by; from thousands of types away it is the same path written out thousands of times, more than memory
    * holds. So no cycle is reported again from more than `MAX_DEMAND_DEPTH` links away.
    */
-  const reported = new Set<string>();
+  const reported = new Set<TypeDeclaration>();
 
   for (const start of declarations) {
-    if (globallyCleared.has(start.name)) {
+    if (cleared.has(start)) {
       continue;
     }
-    const path = [{ decl: start, names: referencedNames(start), at: 0 }];
-    const onPath = new Set([start.name]);
+    const path = [{ decl: start, references: referencesOf(start), at: 0 }];
+    const onPath = new Set([start]);
     for (let top = path[0]; top !== undefined; top = path[path.length - 1]) {
-      const name = top.names[top.at];
+      const next = top.references[top.at];
       top.at += 1;
-      if (name === undefined) {
+      if (next === undefined) {
         path.pop();
-        onPath.delete(top.decl.name);
-        globallyCleared.add(top.decl.name);
+        onPath.delete(top.decl);
+        cleared.add(top.decl);
         acyclic.add(top.decl);
         continue;
       }
-      const next = byName.get(name);
-      if (next === undefined || acyclic.has(next)) {
+      if (acyclic.has(next)) {
         continue;
       }
-      const closes = onPath.has(name);
-      if (!closes && !(path.length > MAX_DEMAND_DEPTH && reported.has(name))) {
-        path.push({ decl: next, names: referencedNames(next), at: 0 });
-        onPath.add(name);
+      const closes = onPath.has(next);
+      if (!closes && !(path.length > MAX_DEMAND_DEPTH && reported.has(next))) {
+        path.push({ decl: next, references: referencesOf(next), at: 0 });
+        onPath.add(next);
         continue;
       }
-      const names = path.map((step) => step.decl.name);
-      for (const leadsToCycle of names) {
-        reported.add(leadsToCycle);
+      const leadsToCycle = path.map((step) => step.decl);
+      for (const decl of leadsToCycle) {
+        reported.add(decl);
       }
       if (!closes) {
         break;
@@ -429,23 +466,23 @@ export function cycleDiagnostics(declarations: readonly TypeDeclaration[]): read
       diagnostics.push(
         createDiagnostic({ level: "error",
           code: "unresolvable-type-cycle",
-          message: `type '${name}' is reachable from itself through: ${[...names, name].join(" -> ")} (SPEC.md §7, v0.5 FR-009)`,
+          message: `type '${next.name}' is reachable from itself through: ${[...leadsToCycle, next].map((decl) => decl.name).join(" -> ")} (SPEC.md §7, v0.5 FR-009)`,
           primary: next.span,
           demand: { pointer: next.pointer, span: next.span },
           pedigreePosition: next.layerRank,
         }),
       );
-      // Mark every name actually *in* the cycle (from where it closes
-      // back to `name`, through to the end of the path) as globally
-      // cleared — not just `name` — so a later `start` elsewhere in
-      // `declarations` does not re-discover and re-report the identical
-      // cycle from a different entry point. Without this, a two-node
-      // cycle a->b->a is reported twice: once starting from `a`
-      // ("a -> b -> a") and once from `b` ("b -> a -> b") — the same
-      // cycle, not two independent ones (v0.5 FR-031's collect-all is
-      // about independent failures, not restatements of one).
-      for (const inCycle of names.slice(names.indexOf(name))) {
-        globallyCleared.add(inCycle);
+      // Clear every declaration actually *in* the cycle (from where it
+      // closes back to `next`, through to the end of the path) — not just
+      // `next` — so a later `start` elsewhere in `declarations` does not
+      // re-discover and re-report the identical cycle from a different
+      // entry point. Without this, a two-type cycle a->b->a is reported
+      // twice: once starting from `a` ("a -> b -> a") and once from `b`
+      // ("b -> a -> b") — the same cycle, not two independent ones (v0.5
+      // FR-031's collect-all is about independent failures, not
+      // restatements of one).
+      for (const inCycle of leadsToCycle.slice(leadsToCycle.indexOf(next))) {
+        cleared.add(inCycle);
       }
       break;
     }
@@ -457,7 +494,7 @@ export function cycleDiagnostics(declarations: readonly TypeDeclaration[]): read
 /** One declaration in `chainLimitDiagnostics`'s walk, and what is known of the chain below it. */
 interface ChainStep {
   readonly decl: TypeDeclaration;
-  readonly named: readonly TypeDeclaration[];
+  readonly references: readonly TypeDeclaration[];
   at: number;
   done: boolean;
   /** It leads into a cycle, so it has no length: the cycle is `cycleDiagnostics`'s to refuse. */
@@ -474,32 +511,15 @@ interface ChainStep {
  * `WalkContext.typeHops` stops at the same number and says nothing when it
  * does, so a chain this let through would leave a value unchecked.
  *
- * Names resolve as they do there: the nearest declaration at or above the
- * layer that wrote the name, qualified names included. `cycleDiagnostics`
- * looks each name up once for the whole pedigree, which is why the two are
- * separate walks.
- *
  * One chain is one diagnostic, however long it is: at the declaration
  * whose chain is exactly one link too long. Every type that leads to that
  * one is past the limit too, and for the same reason.
  */
 export function chainLimitDiagnostics(declarations: readonly TypeDeclaration[]): readonly Diagnostic[] {
-  const byLocalName = new Map<string, TypeDeclaration[]>();
-  for (const decl of declarations) {
-    const sameName = byLocalName.get(decl.name);
-    if (sameName === undefined) {
-      byLocalName.set(decl.name, [decl]);
-    } else {
-      sameName.push(decl);
-    }
-  }
+  const referencesOf = referenceReader(declarations);
   const steps = new Map<TypeDeclaration, ChainStep>();
   function begin(decl: TypeDeclaration): ChainStep {
-    const named = referencedNames(decl).flatMap((name) => {
-      const resolved = resolveTypeName(name, decl.layerRank, byLocalName.get(localNameOf(name)) ?? []);
-      return resolved === undefined || typeof resolved === "string" ? [] : [resolved];
-    });
-    const step: ChainStep = { decl, named, at: 0, done: false, cyclic: false, links: 0, next: undefined };
+    const step: ChainStep = { decl, references: referencesOf(decl), at: 0, done: false, cyclic: false, links: 0, next: undefined };
     steps.set(decl, step);
     return step;
   }
@@ -511,7 +531,7 @@ export function chainLimitDiagnostics(declarations: readonly TypeDeclaration[]):
     }
     const path = [begin(start)];
     for (let top = path[0]; top !== undefined; top = path[path.length - 1]) {
-      const decl = top.named[top.at];
+      const decl = top.references[top.at];
       if (decl === undefined) {
         top.done = true;
         path.pop();

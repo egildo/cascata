@@ -42,7 +42,7 @@ import { createDiagnostic, type Diagnostic } from "../diagnostics/diagnostic.js"
 import { readDemandVocabulary, readNestedKeysMapping, recursiveVocabularyProblems, vocabularyProblemsForLayer, localNameOf, MAX_DEMAND_DEPTH, type DemandKeyword, type RawDemand } from "./vocabulary.js";
 import { checkEnum, checkMax, checkMaxLength, checkMin, checkMinLength, checkPattern, requiredViolationCause, type ViolationSite } from "./constraints.js";
 import { dedupeViolations, renderViolation, type Demand, type Violation, type ViolationReason } from "./violation.js";
-import { allDeclarations, typeVocabularyProblems, builtinCollisionDiagnostics, collisionDiagnostics, chainLimitDiagnostics, cycleDiagnostics, declarationsOfLayers, qualifierCollisionDiagnostics, resolveTypeName, type TypeDeclaration } from "./types.js";
+import { allDeclarations, typeVocabularyProblems, builtinCollisionDiagnostics, collisionDiagnostics, chainLimitDiagnostics, cycleDiagnostics, declarationsOfLayers, qualifierCollisionDiagnostics, resolveTypeName, typeResolver, type TypeDeclaration } from "./types.js";
 import { parseTypeExpression, type Alternative, type TypeExpression } from "./typeexpr.js";
 import { readDirectives, reservedKeyValue } from "./directives.js";
 import type { KeyFinalState } from "../merge/final.js";
@@ -777,25 +777,32 @@ function violationsForLayer(configuration: MergedConfiguration, layer: Layer, al
  * - **Accept-widening** (FR-013, research.md D3): a usage's `accept`
  *   naming something outside the referenced type's own declared set,
  *   including any selection at all when the type declares none.
+ *
+ * Both are asked of every demand under `keys:` and, since 2027-01-02, of
+ * every type's own definition under `types:`, its `accept` included. There
+ * a name declared nowhere is reported here too, because `vocabulary.ts`'s
+ * pass reads `keys:` alone.
  */
 function typeUsageProblems(layers: readonly Layer[], allDecls: readonly TypeDeclaration[], knownDeclaredNames: ReadonlySet<string>): Diagnostic[] {
   const problems: Diagnostic[] = [];
+  const resolveName = typeResolver(allDecls);
 
   function checkAlternativeReachability(alt: Alternative, layer: Layer, pointerPath: readonly (string | number)[], span: Node["span"]): void {
     // `knownDeclaredNames` holds only unqualified local names
     // (`TypeDeclaration.name`, `types.ts`); a qualified alternative like
     // `root/resource` must be compared by its local part, or every
     // qualified reference — valid or not — looks globally unknown here.
-    if (!knownDeclaredNames.has(localNameOf(alt.name))) {
+    const declaredSomewhere = knownDeclaredNames.has(localNameOf(alt.name));
+    if (!declaredSomewhere && pointerPath[0] === "keys") {
       return; // globally unknown — vocabulary.ts's own pass already refused it.
     }
-    if (resolveTypeName(alt.name, layer.rank, allDecls) !== undefined) {
+    if (resolveName(alt.name, layer.rank) !== undefined) {
       return; // reachable — nothing to report.
     }
     problems.push(
       createDiagnostic({ level: "error",
         code: "unknown-type-name",
-        message: `'${pointerFromPath(pointerPath)}' names '${alt.name}', declared in the pedigree but not reachable from this layer's own scope (an ancestor cannot resolve a descendant's types, or the name collided — SPEC.md §7, v0.5 FR-008)`,
+        message: `'${pointerFromPath(pointerPath)}' names '${alt.name}', ${declaredSomewhere ? "declared in the pedigree but not reachable from this layer's own scope (an ancestor cannot resolve a descendant's types, or the name collided — SPEC.md §7, v0.5 FR-008)" : "which is neither a built-in type nor one any schema here declares (SPEC.md §7)"}`,
         primary: span,
         demand: { pointer: pointerFromPath(pointerPath), span },
         pedigreePosition: layer.rank,
@@ -818,7 +825,7 @@ function typeUsageProblems(layers: readonly Layer[], allDecls: readonly TypeDecl
         if (parsed.value.alternatives.length === 1 && acceptNode !== undefined && acceptNode.type === "sequence") {
           const alt = parsed.value.alternatives[0];
           if (alt !== undefined) {
-            const resolved = resolveTypeName(alt.name, layer.rank, allDecls);
+            const resolved = resolveName(alt.name, layer.rank);
             const declaredSet = resolved !== undefined && typeof resolved !== "string" ? (resolved.accept ?? []) : [];
             for (const item of acceptNode.items) {
               if (item.type === "scalar" && item.kind === "string" && !declaredSet.includes(item.value)) {
@@ -868,6 +875,15 @@ function typeUsageProblems(layers: readonly Layer[], allDecls: readonly TypeDecl
     const vocabulary = readDemandVocabulary(layer.tree);
     for (const [keyName, raw] of vocabulary) {
       walk(raw, layer, ["keys", keyName, "demand"], 0);
+    }
+  }
+  for (const decl of allDecls) {
+    walk(decl.demand, decl.layer, ["types", decl.name, "demand"], 0);
+    const acceptNode = decl.accept === undefined ? undefined : resolvePointer(decl.layer.tree, `${decl.pointer}/accept`);
+    for (const item of acceptNode?.type === "sequence" ? acceptNode.items : []) {
+      if (item.type === "scalar" && item.kind === "string") {
+        checkAlternativeReachability({ name: item.value, depth: 0 }, decl.layer, ["types", decl.name, "accept"], item.span);
+      }
     }
   }
   return problems;
