@@ -790,7 +790,8 @@ violations (found checking the merged tree against a well-formed demand).
 
 A demand restated identically by a nearer layer, satisfied, and a key no demand mentions both produce
 zero diagnostics — schema silence is permission (FR-021) unless the position declares
-`seal: closed` (v0.7), which turns silence into refusal for any key the vocabulary does not name.
+`seal: closed` (v0.7), which turns silence into refusal for any key the accumulated vocabulary does not
+name (what accumulates: [below](#seal-final-authority)).
 
 ## v0.7 — sealing, authority, the host seam, `load()`, and the meta-schema
 
@@ -805,6 +806,33 @@ v0.7; §15). It constrains a mapping value's *shape* — it composes by intersec
 (`open ∩ closed = closed`) and narrows monotonically, which is what every demand does and what no
 governance keyword does — so it nests wherever demands nest and works inside a named type. A schema
 may also carry a **top-level `seal`**, governing the config's own top level.
+
+`closed` refuses a key that neither the layer that closes the position nor any layer above it
+declares there, so a layer can close without repeating what it adopts:
+
+```yaml
+# core.yaml
+keys:
+  name: { demand: { type: string } }
+```
+
+```yaml
+# house.yaml
+$adopts: ./core.yaml
+seal: closed
+keys:
+  kind: { demand: { type: string } }
+```
+
+A config under `house.yaml` may set `name` and `kind`, and nothing else. What counts as declared:
+
+- a nested key with a `demand`; a top-level key with a `demand` or a `provide`. A top-level key
+  mentioned only with `cascade`, `final` or `delegate` is not declared;
+- the keys of a named type the position uses, together with the keys a demand adds beside that type;
+- where a demand closes a position whose type is a union, the keys of every alternative. A closed
+  alternative does not count the keys of the others.
+
+A key first declared *below* the closing layer is refused: a seal binds downward.
 
 `final: true` is per key, and closes the question: no descendant schema layer may declare that key at
 all, and a `final` key carrying `provide` is a constant the config cannot set either. `authority:` is

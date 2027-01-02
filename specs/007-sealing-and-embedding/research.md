@@ -192,6 +192,10 @@ here:
   runs. (`DIAGNOSTIC_LEVEL_CODES`/`SEALING_AUTHORITY_CODES` briefly gained a `seal-weakened` code
   during implementation, then had it retired once this was confirmed by test — see the corresponding
   comment in `src/diagnostics/codes.ts`.)
+- **Corrected 2027-01-02**: what follows from `seal` needing no state was taken too far. The *seal* is
+  read off one layer's demand; the *keys it counts* accumulate (FR-007), and the shipped check read
+  those off one demand as well, so a closing layer had to restate its ancestors' keys.
+  `src/validate/declared.ts` now gathers them.
 - **`resolveFinal` (renamed from the `resolveSeal` this section sketched) is the one part of this
   section that shipped essentially as designed**: still a sibling file (`src/merge/final.ts`, `git
   mv`'d from `seal.ts`), still a single non-recursive whole-stack walk over each schema layer's

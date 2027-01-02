@@ -25,7 +25,8 @@ actually ships and the corpus fixtures/tests were rewritten to match)
   position.
 - `closed` on a key demanding a mapping refuses any child key present in the merged value but
   absent from that same `demand.keys` vocabulary at that position: `seal-violation`,
-  positioned at the child (FR-007).
+  positioned at the child (FR-007). **Corrected 2027-01-02**: the vocabulary is the accumulated one
+  FR-007 names, that of this layer and every layer above it, not this demand's alone.
 - `open → closed` is legal and silent. `closed → open` is **not a dedicated refusal** — there is no
   `seal-weakened` code. Because every ancestor's own demand is re-checked against the final merged
   tree (SPEC.md §5.4, whole-chain validation), a descendant's attempt to widen back to `open` is
@@ -37,7 +38,8 @@ actually ships and the corpus fixtures/tests were rewritten to match)
   children to close over the door (Edge Cases).
 - **Named types**: a named type's own `demand.seal` is read wholesale from the type declaration, the
   same way every other demand keyword already treats named types (no merging across the usage site's
-  own declaration and the type's).
+  own declaration and the type's). **Corrected 2027-01-02**: `seal` is still read so, but the keys it
+  counts are the type's and the usage site's together.
 
 ## `final`
 

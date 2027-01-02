@@ -57,7 +57,8 @@ declaration of that key — narrower or not — is refused (§6.3: "closes the q
 tightens it). `SealOpenness`/`KeySealState` as typed above do not exist in the shipped code; `seal`'s
 actual resolved shape is just the raw `"open" | "closed"` string read straight off a `demand`
 mapping's own `seal` entry, per schema layer, with no accumulation across layers at all — see
-research.md D4's amendment for why none is needed.
+research.md D4's amendment for why none is needed. (**Corrected 2027-01-02**: this holds for `seal`
+itself; the keys it counts do accumulate across layers.)
 
 ## `Authority` (new — per-schema declarations, `src/graph/authority.ts`)
 
