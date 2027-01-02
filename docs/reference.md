@@ -795,7 +795,7 @@ violations (found checking the merged tree against a well-formed demand).
 | `builtin-type-redeclared` (v0.5) | A `types:` entry naming a built-in kind (FR-018) |
 | `type-qualifier-collision` (v0.5) | Two *unrelated* documents whose `$id` shares a last segment (FR-019a) — likewise reserved and unreachable in v1 |
 | `unresolvable-type-cycle` (v0.5) | A `type`/`accept` reference cycle among declared types (FR-009) |
-| `type-accept-widened` (v0.5) | A usage's `accept`, under `keys:` or inside a type, naming an alternative the referenced type never declared (FR-013) |
+| `type-accept-widened` (v0.5) | A usage's `accept`, under `keys:` or `directives:` or inside a type, naming an alternative the referenced type never declared (FR-013) |
 
 A demand restated identically by a nearer layer, satisfied, and a key no demand mentions both produce
 zero diagnostics — schema silence is permission (FR-021) unless the position declares
@@ -953,6 +953,10 @@ directives:
 This is what lets a schema *state* two rules `SPEC.md` §6.1 and §9 have asserted since they were
 written and that had, until now, no expression outside hand-written code. `directives:` never
 promotes a reserved key to data; the fold's stripping rule is unchanged.
+
+A fault in the section itself (a misspelled rule, an unknown type name, an `accept` that widens) is the
+schema's, and is refused as the same one under `keys:` is, by `generateTypes()` too, whether or not the
+configuration has that directive.
 
 ### `metaValidate(options)` — self-hosting
 
