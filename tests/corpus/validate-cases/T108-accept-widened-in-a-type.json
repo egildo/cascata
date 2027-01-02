@@ -1,0 +1,20 @@
+{
+  "name": "T108: an accept written inside a type's own definition may only select, as one written under keys may",
+  "cites": "v0.5 FR-013",
+  "fixtureDir": "validate-types/accept-widened-in-a-type",
+  "entry": "config.yaml",
+  "sandboxRoot": ".",
+  "expect": {
+    "ok": false,
+    "diagnostics": [
+      {
+        "code": "type-accept-widened",
+        "document": "schema.yaml",
+        "line": 7,
+        "column": 16,
+        "demand": { "pointer": "/types/label/demand/accept", "document": "schema.yaml", "line": 7, "column": 16 },
+        "pedigreePosition": 0
+      }
+    ]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "T110: a misspelled rule inside a type's own demand is refused where it is written, as one under keys is -- never ignored, which would leave the schema's author believing in a rule nobody checks",
+  "cites": "v0.4 FR-005",
+  "fixtureDir": "validate-types/unknown-rule-in-a-type",
+  "entry": "config.yaml",
+  "sandboxRoot": ".",
+  "expect": {
+    "ok": false,
+    "diagnostics": [
+      {
+        "code": "unknown-demand-keyword",
+        "document": "schema.yaml",
+        "line": 5,
+        "column": 12,
+        "demand": { "pointer": "/types/size/demand/mim", "document": "schema.yaml", "line": 5, "column": 12 },
+        "pedigreePosition": 0
+      }
+    ]
+  }
+}

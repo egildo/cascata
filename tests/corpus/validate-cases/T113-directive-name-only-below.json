@@ -1,0 +1,20 @@
+{
+  "name": "T113: a directive's demand cannot name a type that only a lower schema declares -- authority flows one way, under directives as under keys",
+  "cites": "v0.5 FR-008",
+  "fixtureDir": "directives/name-only-below",
+  "entry": "config.yaml",
+  "sandboxRoot": ".",
+  "expect": {
+    "ok": false,
+    "diagnostics": [
+      {
+        "code": "unknown-type-name",
+        "document": "root-schema.yaml",
+        "line": 4,
+        "column": 13,
+        "demand": { "pointer": "/directives/$version/demand/type", "document": "root-schema.yaml", "line": 4, "column": 13 },
+        "pedigreePosition": 0
+      }
+    ]
+  }
+}

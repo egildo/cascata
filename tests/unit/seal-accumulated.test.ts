@@ -141,11 +141,20 @@ describe("the ways one position is reached", () => {
     expect(found(await run([schema], "m: { z: 1 }\n"))).toContain("seal-violation /m/z");
   });
 
-  it("a chain of 3,000 types, each naming the next, is followed without throwing (SPEC.md §16)", async () => {
-    const length = 3000;
+  /** `length` types, each naming the next; the last declares `a`. A lower layer closes the position. */
+  function closedChain(length: number): Promise<{ readonly diagnostics: readonly Diagnostic[] }> {
     const types = Array.from({ length }, (_, i) => `  t${i}: { demand: { type: ${i + 1 < length ? `t${i + 1}` : "mapping, keys: { a: { demand: { type: string } } }"} } }\n`).join("");
-    const result = await run([`types:\n${types}keys: { m: { demand: { type: t0 } } }\n`, "keys: { m: { demand: { seal: closed } } }\n"], "m: { a: x, b: y }\n");
-    expect(found(result)).toEqual(["seal-violation /m/b"]);
+    return run([`types:\n${types}keys: { m: { demand: { type: t0 } } }\n`, "keys: { m: { demand: { seal: closed } } }\n"], "m: { a: x, b: y }\n");
+  }
+
+  it("the longest chain of types allowed, 64 links, is counted to its end (SPEC.md §7)", async () => {
+    expect(found(await closedChain(65))).toEqual(["seal-violation /m/b"]);
+  });
+
+  it("a chain of 3,000 types is refused, and asking what it declares does not throw (SPEC.md §7, §16)", async () => {
+    const result = await closedChain(3000);
+    expect(result.diagnostics.map((d) => d.code)).toEqual(["depth-limit-exceeded", "seal-violation"]);
+    expect(result.diagnostics[1]?.pointer).toBe("/m/b");
   }, 60_000);
 
   it("a reserved key's demand, under `directives:`, counts the layers above it in the same way", async () => {

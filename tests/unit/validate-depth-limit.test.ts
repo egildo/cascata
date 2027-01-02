@@ -127,6 +127,28 @@ describe("v0.5 FR-025 — nested keys/items recursion is depth-bounded", () => {
     expect(diagnostic?.demand?.pointer).toBe(expectedPointer);
   });
 
+  it("the same inside a type's own demand, which no key uses: exactly MAX_DEMAND_DEPTH is accepted, one more is refused", () => {
+    const answer = (depth: number): readonly string[] => {
+      const id = `schema-type-${depth}`;
+      const tree = createMapping([["types", createMapping([["T", createMapping([["demand", nestedItemsDemand(id, depth)]], span(id, 900))]], span(id, 950))]], span(id, 990));
+      const layers: readonly Layer[] = [{ identity: { location: id, physical: id, hash: "0".repeat(64) }, role: "schema", rank: 0, tree }, configLayerWithValue(`config-type-${depth}`, 1, undefined)];
+      return validate(configurationFrom(layers)).diagnostics.map((d) => `${d.code} ${d.demand?.pointer}`);
+    };
+    expect(answer(MAX_DEMAND_DEPTH)).toEqual([]);
+    expect(answer(MAX_DEMAND_DEPTH + 1)).toEqual(["depth-limit-exceeded /types/T/demand" + "/items".repeat(MAX_DEMAND_DEPTH + 1)]);
+  });
+
+  it("the same under `directives:`, where the configuration has no such directive", () => {
+    const answer = (depth: number): readonly string[] => {
+      const id = `schema-directive-${depth}`;
+      const tree = createMapping([["directives", createMapping([["$id", createMapping([["demand", nestedItemsDemand(id, depth)]], span(id, 900))]], span(id, 950))]], span(id, 990));
+      const layers: readonly Layer[] = [{ identity: { location: id, physical: id, hash: "0".repeat(64) }, role: "schema", rank: 0, tree }, configLayerWithValue(`config-directive-${depth}`, 1, undefined)];
+      return validate(configurationFrom(layers)).diagnostics.map((d) => `${d.code} ${d.demand?.pointer}`);
+    };
+    expect(answer(MAX_DEMAND_DEPTH)).toEqual([]);
+    expect(answer(MAX_DEMAND_DEPTH + 1)).toEqual(["depth-limit-exceeded /directives/$id/demand" + "/items".repeat(MAX_DEMAND_DEPTH + 1)]);
+  });
+
   it("MAX_DEMAND_DEPTH + 1 levels of items, with a value that also recurses that deep, is refused — probe: does the runtime (check.ts) guard duplicate the schema-shape (vocabulary.ts) one?", () => {
     const schemaId = "schema-over-both";
     const configId = "config-over-both";

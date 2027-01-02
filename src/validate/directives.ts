@@ -39,7 +39,8 @@ import type { Node } from "../model/node.js";
 import { pointerFromPath } from "../model/pointer.js";
 import type { Layer } from "../merge/provenance.js";
 import { RESERVED_DOCUMENT_KEYS } from "../merge/fold.js";
-import { readKeyDeclarationDemand, type RawDemand } from "./vocabulary.js";
+import { readKeyDeclarationDemand, recursiveVocabularyProblems, type RawDemand } from "./vocabulary.js";
+import { extend } from "../extend.js";
 
 /** One `directives:` entry: the reserved key it names, its raw `demand` (absent if it declares none), and where it was written. */
 export interface DirectiveDeclaration {
@@ -97,6 +98,29 @@ export function readDirectives(layer: Layer): { readonly declarations: readonly 
     declarations.push({ name, demand: readKeyDeclarationDemand(entryNode), span: entryNode.span });
   }
   return { declarations, problems };
+}
+
+/**
+ * Every closed-vocabulary problem in every layer's own `directives:`
+ * section: a name that is none of the six, and whatever a `keys:` entry's
+ * demand is refused for (FR-011, FR-012).
+ *
+ * A fault of the schema, so it is found without a value. Until 2027-01-02
+ * it was found on the way to checking one, and `generateTypes()`, which has
+ * none, generated from a schema the validator refuses (v1.1 FR-030).
+ */
+export function directiveVocabularyProblems(layers: readonly Layer[], knownDeclaredNames: ReadonlySet<string>): readonly Diagnostic[] {
+  const diagnostics: Diagnostic[] = [];
+  for (const layer of layers) {
+    const { declarations, problems } = readDirectives(layer);
+    extend(diagnostics, problems);
+    for (const { name, demand } of declarations) {
+      if (demand !== undefined) {
+        extend(diagnostics, recursiveVocabularyProblems(demand, layer.rank, ["directives", name, "demand"], 0, knownDeclaredNames).map((problem) => problem.diagnostic));
+      }
+    }
+  }
+  return diagnostics;
 }
 
 /**

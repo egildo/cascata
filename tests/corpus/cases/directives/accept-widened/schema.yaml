@@ -1,0 +1,8 @@
+types:
+  size:
+    accept: [int]
+directives:
+  $version:
+    demand:
+      type: size
+      accept: [string]

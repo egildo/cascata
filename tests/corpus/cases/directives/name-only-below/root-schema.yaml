@@ -1,0 +1,4 @@
+directives:
+  $version:
+    demand:
+      type: size

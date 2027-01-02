@@ -40,12 +40,12 @@ import { checkGlobPattern } from "./glob.js";
 import type { Layer, MergedConfiguration } from "../merge/provenance.js";
 import { readKeysVocabulary } from "../merge/strategy.js";
 import { createDiagnostic, type Diagnostic } from "../diagnostics/diagnostic.js";
-import { readDemandVocabulary, readNestedKeysMapping, recursiveVocabularyProblems, vocabularyProblemsForLayer, localNameOf, MAX_DEMAND_DEPTH, type DemandKeyword, type RawDemand } from "./vocabulary.js";
+import { readDemandVocabulary, readNestedKeysMapping, vocabularyProblemsForLayer, localNameOf, MAX_DEMAND_DEPTH, type DemandKeyword, type RawDemand } from "./vocabulary.js";
 import { checkEnum, checkMax, checkMaxLength, checkMin, checkMinLength, checkPattern, requiredViolationCause, type ViolationSite } from "./constraints.js";
 import { dedupeViolations, renderViolation, type Demand, type Violation, type ViolationReason } from "./violation.js";
-import { allDeclarations, typeVocabularyProblems, builtinCollisionDiagnostics, collisionDiagnostics, cycleDiagnostics, declarationsOfLayers, qualifierCollisionDiagnostics, resolveTypeName, type TypeDeclaration } from "./types.js";
+import { acceptEntries, allDeclarations, typeVocabularyProblems, builtinCollisionDiagnostics, collisionDiagnostics, chainLimitDiagnostics, cycleDiagnostics, declarationsOfLayers, qualifierCollisionDiagnostics, resolveTypeName, typeResolver, type TypeDeclaration } from "./types.js";
 import { parseTypeExpression, type Alternative, type TypeExpression } from "./typeexpr.js";
-import { readDirectives, reservedKeyValue } from "./directives.js";
+import { directiveVocabularyProblems, readDirectives, reservedKeyValue } from "./directives.js";
 import { DeclaredKeys, type PlacedDemand } from "./declared.js";
 import type { KeyFinalState } from "../merge/final.js";
 import { extend } from "../extend.js";
@@ -333,7 +333,7 @@ function checkNamedType(decl: TypeDeclaration, value: Node, usageAccept: readonl
  */
 function checkNamedTypeUncached(decl: TypeDeclaration, value: Node, usageAccept: readonly string[] | undefined, ctx: WalkContext, mergedPointer: string): Violation[] {
   if (ctx.typeHops > MAX_DEMAND_DEPTH) {
-    return [];
+    return []; // a chain this long is refused at the schema: `types.ts`'s `chainLimitDiagnostics`
   }
   const typeCtx: WalkContext = { ...ctx, usageLayer: decl.layer, typeHops: ctx.typeHops + 1 };
   const violations: Violation[] = [...checkDemand(decl.demand, value, ["types", decl.name, "demand"], mergedPointer, typeCtx)];
@@ -786,9 +786,14 @@ function violationsForLayer(configuration: MergedConfiguration, layer: Layer, de
  * - **Accept-widening** (FR-013, research.md D3): a usage's `accept`
  *   naming something outside the referenced type's own declared set,
  *   including any selection at all when the type declares none.
+ *
+ * Both are asked of every demand under `keys:` and, since 2027-01-02,
+ * under `directives:`, and of every type's own definition under `types:`,
+ * its `accept` included.
  */
 function typeUsageProblems(layers: readonly Layer[], allDecls: readonly TypeDeclaration[], knownDeclaredNames: ReadonlySet<string>): Diagnostic[] {
   const problems: Diagnostic[] = [];
+  const resolveName = typeResolver(allDecls);
 
   function checkAlternativeReachability(alt: Alternative, layer: Layer, pointerPath: readonly (string | number)[], span: Node["span"]): void {
     // `knownDeclaredNames` holds only unqualified local names
@@ -798,7 +803,7 @@ function typeUsageProblems(layers: readonly Layer[], allDecls: readonly TypeDecl
     if (!knownDeclaredNames.has(localNameOf(alt.name))) {
       return; // globally unknown — vocabulary.ts's own pass already refused it.
     }
-    if (resolveTypeName(alt.name, layer.rank, allDecls) !== undefined) {
+    if (resolveName(alt.name, layer.rank) !== undefined) {
       return; // reachable — nothing to report.
     }
     problems.push(
@@ -827,7 +832,7 @@ function typeUsageProblems(layers: readonly Layer[], allDecls: readonly TypeDecl
         if (parsed.value.alternatives.length === 1 && acceptNode !== undefined && acceptNode.type === "sequence") {
           const alt = parsed.value.alternatives[0];
           if (alt !== undefined) {
-            const resolved = resolveTypeName(alt.name, layer.rank, allDecls);
+            const resolved = resolveName(alt.name, layer.rank);
             const declaredSet = resolved !== undefined && typeof resolved !== "string" ? (resolved.accept ?? []) : [];
             for (const item of acceptNode.items) {
               if (item.type === "scalar" && item.kind === "string" && !declaredSet.includes(item.value)) {
@@ -877,6 +882,17 @@ function typeUsageProblems(layers: readonly Layer[], allDecls: readonly TypeDecl
     const vocabulary = readDemandVocabulary(layer.tree);
     for (const [keyName, raw] of vocabulary) {
       walk(raw, layer, ["keys", keyName, "demand"], 0);
+    }
+    for (const { name, demand } of readDirectives(layer).declarations) {
+      if (demand !== undefined) {
+        walk(demand, layer, ["directives", name, "demand"], 0);
+      }
+    }
+  }
+  for (const decl of allDecls) {
+    walk(decl.demand, decl.layer, ["types", decl.name, "demand"], 0);
+    for (const item of acceptEntries(decl)) {
+      checkAlternativeReachability({ name: item.value, depth: 0 }, decl.layer, ["types", decl.name, "accept"], item.span);
     }
   }
   return problems;
@@ -1093,8 +1109,9 @@ function finalDiagnostics(configuration: MergedConfiguration): Diagnostic[] {
 // --- directives: (v0.7 part 2, SPEC.md §9 amended) ----------------------
 
 /**
- * Every diagnostic every schema layer's own `directives:` section
- * produces (FR-011 through FR-014, contracts/values-and-directives.md §4).
+ * Every violation of every schema layer's own `directives:` section
+ * (FR-011 through FR-014, contracts/values-and-directives.md §4). What is
+ * wrong with the section itself is `directiveVocabularyProblems`'s to say.
  *
  * The subject is the **config layer** — the document being validated —
  * read from its own parsed tree, because reserved keys are gone from the
@@ -1116,22 +1133,17 @@ function finalDiagnostics(configuration: MergedConfiguration): Diagnostic[] {
 function directiveDiagnostics(configuration: MergedConfiguration, allDecls: readonly TypeDeclaration[], memo: NamedTypeMemo | undefined, dedupe: boolean): Diagnostic[] {
   const diagnostics: Diagnostic[] = [];
   const subject = configuration.layers.find((layer) => layer.role === "config");
-  const sections = configuration.layers.map((layer) => ({ layer, ...readDirectives(layer) }));
-  for (const { layer, declarations, problems } of sections) {
-    extend(diagnostics, problems);
-    if (subject === undefined) {
-      continue;
-    }
+  if (subject === undefined) {
+    return diagnostics;
+  }
+  const sections = configuration.layers.map((layer) => ({ layer, declarations: readDirectives(layer).declarations }));
+  for (const { layer, declarations } of sections) {
     for (const declaration of declarations) {
       const raw = declaration.demand;
       if (raw === undefined) {
         continue;
       }
       const pointerPath = ["directives", declaration.name, "demand"];
-      // The schema-shape pass, exactly as `keys.<name>.demand` gets one.
-      for (const problem of recursiveVocabularyProblems(raw, layer.rank, pointerPath, 0, new Set(allDecls.map((decl) => decl.name)))) {
-        diagnostics.push(problem.diagnostic);
-      }
       const value = reservedKeyValue(subject, declaration.name);
       const roots = sections.flatMap((section) => section.declarations.flatMap((other) => (other.name === declaration.name && other.demand !== undefined ? [{ raw: other.demand, rank: section.layer.rank }] : [])));
       const declared = new DeclaredKeys(value, roots, allDecls);
@@ -1160,7 +1172,8 @@ function directiveDiagnostics(configuration: MergedConfiguration, allDecls: read
  *
  * What it deliberately does **not** run is everything downstream of a
  * value: the demand walk, `seal`'s own violation check, `final`, and the
- * directives pass all need a merged tree, and a generator has none.
+ * check of a directive's value all need a configuration, and a generator
+ * has none. What a schema's `directives:` says is read here with the rest.
  *
  * `error`s and `info`s both come back; the caller decides. `generateTypes()`
  * refuses on any `error` and carries the `info`s through (FR-030).
@@ -1172,11 +1185,13 @@ export function schemaVocabularyProblems(layers: readonly Layer[]): readonly Dia
   for (const layer of layers) {
     extend(diagnostics, vocabularyProblemsForLayer(layer, knownDeclaredNames));
   }
-  extend(diagnostics, typeVocabularyProblems(layers));
+  extend(diagnostics, typeVocabularyProblems(layers, knownDeclaredNames));
+  extend(diagnostics, directiveVocabularyProblems(layers, knownDeclaredNames));
   extend(diagnostics, collisionDiagnostics(allDecls));
   extend(diagnostics, builtinCollisionDiagnostics(allDecls));
   extend(diagnostics, qualifierCollisionDiagnostics(layers));
   extend(diagnostics, cycleDiagnostics(allDecls));
+  extend(diagnostics, chainLimitDiagnostics(allDecls));
   extend(diagnostics, typeUsageProblems(layers, allDecls, knownDeclaredNames));
   extend(diagnostics, malformedTopLevelSealDiagnostics(layers));
   return diagnostics;
@@ -1204,11 +1219,13 @@ export function checkConfiguration(configuration: MergedConfiguration, options: 
   for (const layer of configuration.layers) {
     extend(vocabularyDiagnostics, vocabularyProblemsForLayer(layer, knownDeclaredNames));
   }
-  extend(vocabularyDiagnostics, typeVocabularyProblems(configuration.layers));
+  extend(vocabularyDiagnostics, typeVocabularyProblems(configuration.layers, knownDeclaredNames));
+  extend(vocabularyDiagnostics, directiveVocabularyProblems(configuration.layers, knownDeclaredNames));
   extend(vocabularyDiagnostics, collisionDiagnostics(allDecls));
   extend(vocabularyDiagnostics, builtinCollisionDiagnostics(allDecls));
   extend(vocabularyDiagnostics, qualifierCollisionDiagnostics(configuration.layers));
   extend(vocabularyDiagnostics, cycleDiagnostics(allDecls));
+  extend(vocabularyDiagnostics, chainLimitDiagnostics(allDecls));
   extend(vocabularyDiagnostics, typeUsageProblems(configuration.layers, allDecls, knownDeclaredNames));
 
   const roots = configuration.layers.flatMap((layer) => {
