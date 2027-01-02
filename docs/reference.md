@@ -760,7 +760,12 @@ keys:
   is refused as widening (`type-accept-widened`, FR-013) — usage-level widening is forbidden
   absolutely, the identical posture §5.2 takes for every other row.
 - A cycle through `type`/`accept` references is refused as `unresolvable-type-cycle` (FR-009) rather
-  than followed.
+  than followed. Each name is followed to the declaration it means, the nearest at or above the schema
+  that writes it, so a schema that redeclares `size` as `{ demand: { type: size, min: 3 } }` has made a
+  cycle. To narrow the `size` above, restate it (`{ type: int, min: 3 }`) or name it by its document
+  (`{ type: core/size, min: 3 }`), where the two documents' qualifiers differ.
+- A type name or an `accept` written inside a type's own definition is checked as one written under
+  `keys:` is, whether or not a key uses the type.
 - A chain of named types, each naming the next through `type` or `accept`, may have at most 64 links
   (65 types). A longer one is refused at the schema as `depth-limit-exceeded`, whether or not a key
   uses it. `keys`, `items` and `values` start the count again.
@@ -776,7 +781,7 @@ violations (found checking the merged tree against a well-formed demand).
 | `unknown-demand-keyword` | A `demand` keyword outside SPEC.md §9's closed list |
 | `malformed-demand-value` | A constraint value of the wrong shape (`min: "ten"`, `enum: 3`, `required: "yes"`, `keys`/`items` not a mapping, `accept` not a sequence of strings, or a `pattern` that does not compile as ECMA-262 regex) |
 | `malformed-type-expression` | A `type` value that does not parse under §9.1's grammar |
-| `unknown-type-name` | A `type` expression naming something outside the built-in set and every name reachable from this layer (globally unknown, *or* declared only by a descendant, *or* collided everywhere — v0.5 FR-008) |
+| `unknown-type-name` | A `type` expression, or a type's own `accept`, naming something outside the built-in set and every name reachable from this layer (globally unknown, *or* declared only by a descendant, *or* collided everywhere — v0.5 FR-008) |
 | `depth-limit-exceeded` | `keys`/`items` nesting past the 64-level bound (v0.5 FR-025) — reused from v0.1's identical parse-time hazard; or a chain of more than 64 links between named types (`SPEC.md` §7), at the type whose chain is one link too long |
 | `type-mismatch` | A value (or, for `T[]`, one item) whose kind matches no alternative of a `type` demand |
 | `range-violated` | A number outside a `min`/`max` bound |
@@ -789,7 +794,7 @@ violations (found checking the merged tree against a well-formed demand).
 | `builtin-type-redeclared` (v0.5) | A `types:` entry naming a built-in kind (FR-018) |
 | `type-qualifier-collision` (v0.5) | Two *unrelated* documents whose `$id` shares a last segment (FR-019a) — likewise reserved and unreachable in v1 |
 | `unresolvable-type-cycle` (v0.5) | A `type`/`accept` reference cycle among declared types (FR-009) |
-| `type-accept-widened` (v0.5) | A usage's `accept` naming an alternative the referenced type never declared (FR-013) |
+| `type-accept-widened` (v0.5) | A usage's `accept`, under `keys:` or inside a type, naming an alternative the referenced type never declared (FR-013) |
 
 A demand restated identically by a nearer layer, satisfied, and a key no demand mentions both produce
 zero diagnostics — schema silence is permission (FR-021) unless the position declares
