@@ -229,8 +229,8 @@ describe("contract §1 rows 1–6 / SC-005 — every corpus case, through the co
     return judgements;
   }
 
-  it("finds the whole corpus — 116 descriptors, the number a runner that silently skipped would miss", () => {
-    expect(cases).toHaveLength(116);
+  it("finds the whole corpus — 118 descriptors, the number a runner that silently skipped would miss", () => {
+    expect(cases).toHaveLength(118);
   });
 
   it("row 4 — every `ok: true` case inhabits its generated type, and there are 42 of them", async () => {
@@ -280,8 +280,8 @@ describe("contract §1 rows 1–6 / SC-005 — every corpus case, through the co
     }
     // Every descriptor lands in exactly one bucket, so nothing can be lost
     // between them — the property a "skip" would quietly break.
-    expect(judged).toHaveLength(116);
-    expect(judged.filter((entry) => entry.verdict === "positive").length + judged.filter((entry) => entry.verdict === "negative").length + listed.length).toBe(116);
+    expect(judged).toHaveLength(118);
+    expect(judged.filter((entry) => entry.verdict === "positive").length + judged.filter((entry) => entry.verdict === "negative").length + listed.length).toBe(118);
   }, 300_000);
 
   it("row 6 — and the corpus contains NO mixed refusal at HEAD: every refusal is wholly type-shaped or not at all", () => {

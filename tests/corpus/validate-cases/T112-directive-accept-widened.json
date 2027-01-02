@@ -1,0 +1,20 @@
+{
+  "name": "T112: an accept under directives may only select, as one under keys may -- an entry of either section takes the same vocabulary",
+  "cites": "v0.7 FR-012",
+  "fixtureDir": "directives/accept-widened",
+  "entry": "config.yaml",
+  "sandboxRoot": ".",
+  "expect": {
+    "ok": false,
+    "diagnostics": [
+      {
+        "code": "type-accept-widened",
+        "document": "schema.yaml",
+        "line": 8,
+        "column": 16,
+        "demand": { "pointer": "/directives/$version/demand/accept", "document": "schema.yaml", "line": 8, "column": 16 },
+        "pedigreePosition": 0
+      }
+    ]
+  }
+}
